@@ -103,6 +103,7 @@ test("schedule HTTP errors preserve status and business code for version-conflic
     require(name: string) {
       if (name === "@tanstack/react-query") return { QueryClient: class { invalidateQueries() {} } };
       if (name === "@/components/confirm-popup") return { askConfirm: async () => true };
+      if (name === "@/lib/adminAuth") return { adminAuthHeaders: () => ({}) };
       throw new Error("Unexpected test dependency");
     },
     fetch: async () => new Response(JSON.stringify({ code: "VERSION_CONFLICT", message: "Synthetic conflict" }), { status: 409 }),
@@ -359,6 +360,7 @@ test("empty-warning confirmation explains changed context and only resends the s
     vm.runInNewContext(compiled, { module, exports: module.exports, require(name: string) {
       if (name === "@tanstack/react-query") return { QueryClient: class { invalidateQueries() {} } };
       if (name === "@/components/confirm-popup") return { askConfirm: async (...args: unknown[]) => { confirmations.push(args); return true; } };
+      if (name === "@/lib/adminAuth") return { adminAuthHeaders: () => ({}) };
       throw new Error("unexpected confirmation import");
     }, fetch: async (_url: string, options: RequestInit) => {
       requests.push(JSON.parse(String(options.body)));
@@ -386,6 +388,7 @@ test("confirmation cancellation sends nothing further and a changed-context seco
     vm.runInNewContext(compiled, { module, exports: module.exports, require(name: string) {
       if (name === "@tanstack/react-query") return { QueryClient: class { invalidateQueries() {} } };
       if (name === "@/components/confirm-popup") return { askConfirm: async () => { prompts++; return consent; } };
+      if (name === "@/lib/adminAuth") return { adminAuthHeaders: () => ({}) };
       throw new Error("unexpected confirmation import");
     }, fetch: async () => { requests++; return new Response(JSON.stringify({ code: "CONFIRM_REQUIRED", warnings: [{ code: "COACH_CONFLICT", message: "synthetic conflict" }], message: "synthetic changed again", confirmationToken: "synthetic-token" }), { status: 409 }); } }, { filename: file, timeout: 5_000 });
     if (consent) await assert.rejects(module.exports.apiRequestWithConfirm("PATCH", "/synthetic", {}), { code: "CONFIRM_REQUIRED", status: 409 });

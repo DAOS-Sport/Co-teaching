@@ -4,7 +4,7 @@ import type { AuditAction } from "@shared/auditActions";
 import { storage } from "../storage";
 import { requireAdminPassword } from "../shared/auth/adminPassword";
 import { inScheduleTransaction as inTransaction } from "../infrastructure/scheduling/transaction";
-import { ADMIN_ACTOR, coachFields, recordAudit, requestIdOf } from "../shared/audit";
+import { adminActor, coachFields, recordAudit, requestIdOf } from "../shared/audit";
 
 /** #3: a coach-account change and its audit row, committed together. */
 async function auditedCoachWrite(
@@ -18,7 +18,7 @@ async function auditedCoachWrite(
     const saved = await write();
     if (saved) {
       await recordAudit({
-        actor: ADMIN_ACTOR,
+        actor: adminActor(req),
         requestId: requestIdOf(req),
         action,
         entity: "coach_user",
@@ -117,7 +117,7 @@ export function registerCoachAdminRoutes(app: Express): void {
           const previous = await storage.getSetting("coach_rules");
           await storage.setSetting("coach_rules", content);
           await recordAudit({
-            actor: ADMIN_ACTOR,
+            actor: adminActor(req),
             requestId: requestIdOf(req),
             action: "coach_rules.update",
             entity: "coach_rules",

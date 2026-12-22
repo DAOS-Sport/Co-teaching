@@ -127,6 +127,7 @@ const ACTIVITY_FILTERS: { key: string; label: string }[] = [
   { key: "availability", label: "教練時段" },
   { key: "coach", label: "教練帳號" },
   { key: "trigger", label: "推播與同步" },
+  { key: "mcp", label: "MCP 授權" },
 ];
 
 const ACTION_LABELS: Record<string, string> = AUDIT_ACTION_LABELS;
@@ -514,7 +515,7 @@ function ReferenceSection({ flags }: { flags: Record<string, boolean> }) {
           ))}
         </div>
         <div className="grid gap-3 text-muted-foreground sm:grid-cols-2">
-          <p><b className="text-foreground">管理員（admin）</b>：Header 帶 <code className="rounded bg-muted px-1">x-admin-password</code>，前端從 sessionStorage 自動帶入。</p>
+          <p><b className="text-foreground">管理員（admin）</b>：員工以公司 Google 帳號登入（瀏覽器 cookie）；舊登入仍在 Header 帶 <code className="rounded bg-muted px-1">x-admin-password</code>。</p>
           <p><b className="text-foreground">教練前台（coach-token）</b>：LINE 登入後核發 30 天 token，請求帶 <code className="rounded bg-muted px-1">x-coach-token</code>。</p>
           <p><b className="text-foreground">公開（none）</b>：無需認證，僅用於唯讀展示。</p>
           <p><b className="text-foreground">Replit Auth</b>：僅 <code className="rounded bg-muted px-1">/api/auth/user</code> 使用。</p>

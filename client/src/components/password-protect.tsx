@@ -4,41 +4,14 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { CentralStuck, SessionExpiredBar, StaffContext } from "@/components/staff-session";
+import {
+  clearCentralAttempt, decideAdminGate, fetchAdminSession, forgetAdminPassword, LOOP_MESSAGE,
+  rememberAdminPassword, restoreAdminPassword, startCentralLogin, type AdminGate,
+} from "@/lib/adminAuth";
 
 interface PasswordProtectProps {
   children: React.ReactNode;
-}
-
-const PERSISTED_ADMIN_KEY = "admin-session";
-const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-
-function persistAdminSession(password: string) {
-  sessionStorage.setItem("admin_authorized", "true");
-  sessionStorage.setItem("admin-password", password);
-  localStorage.setItem(PERSISTED_ADMIN_KEY, JSON.stringify({
-    password,
-    expiresAt: Date.now() + ADMIN_SESSION_TTL_MS,
-  }));
-}
-
-function restoreAdminSession(): string | null {
-  const currentPassword = sessionStorage.getItem("admin-password");
-  if (sessionStorage.getItem("admin_authorized") === "true" && currentPassword) {
-    return currentPassword;
-  }
-  try {
-    const raw = localStorage.getItem(PERSISTED_ADMIN_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw) as { password?: unknown; expiresAt?: unknown };
-    if (typeof saved.password !== "string" || typeof saved.expiresAt !== "number" || saved.expiresAt <= Date.now()) {
-      localStorage.removeItem(PERSISTED_ADMIN_KEY);
-      return null;
-    }
-    return saved.password;
-  } catch {
-    localStorage.removeItem(PERSISTED_ADMIN_KEY);
-    return null;
-  }
 }
 
 export default function PasswordProtect({ children }: PasswordProtectProps) {
@@ -48,9 +21,27 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
   const [submitting, setSubmitting] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const [gate, setGate] = useState<AdminGate | null>(null);
 
   useEffect(() => {
-    const savedPassword = restoreAdminSession();
+    void fetchAdminSession().then(({ status, body }) => {
+      const next = decideAdminGate(status, body, window.location.search, restoreAdminPassword() !== null);
+      if (next.view === "redirect") {
+        if (!startCentralLogin(window.location)) setGate({ view: "stuck", message: LOOP_MESSAGE, canUseLegacy: true });
+        return;
+      }
+      if (next.view === "staff") {
+        clearCentralAttempt();
+        forgetAdminPassword({ staffLogin: true });
+      }
+      setGate(next);
+    });
+  }, []);
+
+  const legacy = gate?.view === "legacy";
+  useEffect(() => {
+    if (!legacy) return;
+    const savedPassword = restoreAdminPassword();
     if (!savedPassword) {
       setIsLoading(false);
       return;
@@ -61,14 +52,12 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
       body: JSON.stringify({}),
     }).then((res) => {
       if (!res.ok) throw new Error("expired");
-      persistAdminSession(savedPassword);
+      rememberAdminPassword(savedPassword);
       setIsAuthorized(true);
     }).catch(() => {
-      sessionStorage.removeItem("admin_authorized");
-      sessionStorage.removeItem("admin-password");
-      localStorage.removeItem(PERSISTED_ADMIN_KEY);
+      forgetAdminPassword();
     }).finally(() => setIsLoading(false));
-  }, []);
+  }, [legacy]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,8 +73,8 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
         body: JSON.stringify({}),
       });
       if (res.ok) {
+        rememberAdminPassword(password);
         setIsAuthorized(true);
-        persistAdminSession(password);
         toast({
           title: "驗證成功",
           description: "歡迎使用管理功能",
@@ -109,7 +98,20 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
     }
   };
 
-  if (isLoading) {
+  if (gate?.view === "staff") {
+    return (
+      <StaffContext.Provider value={gate.staff}>
+        <SessionExpiredBar staff={gate.staff} />
+        {children}
+      </StaffContext.Provider>
+    );
+  }
+
+  if (gate?.view === "stuck") {
+    return <CentralStuck message={gate.message} canUseLegacy={gate.canUseLegacy} />;
+  }
+
+  if (!legacy || isLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-primary">載入中...</div>

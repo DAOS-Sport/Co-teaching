@@ -37,6 +37,7 @@ import {
   getExtendedWeekdayNames,
   getExtendedWeekEnd,
 } from "@/utils/special-workdays";
+import { adminAuthHeaders } from "@/lib/adminAuth";
 
 type ConflictDetail = { venueName: string; className: string };
 
@@ -356,8 +357,7 @@ function CoachAssignmentContent() {
   const { data: venuePrefsMap = {}, isError: venuePrefsError, refetch: refetchVenuePrefs } = useQuery<Record<string, string[]>>({
     queryKey: ["/api/admin/coach-venue-preferences"],
     queryFn: async () => {
-      const password = sessionStorage.getItem("admin-password") || "";
-      const res = await fetch("/api/admin/coach-venue-preferences", { headers: { "x-admin-password": password } });
+      const res = await fetch("/api/admin/coach-venue-preferences", { headers: adminAuthHeaders() });
       if (!res.ok) throw new Error("場館偏好讀取失敗");
       return res.json();
     },

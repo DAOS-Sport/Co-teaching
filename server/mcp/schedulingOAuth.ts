@@ -22,6 +22,9 @@ import {
 import { db } from "../db";
 import { env } from "../config/env";
 import { verifyAdminPassword } from "../shared/auth/adminPassword";
+import { adminActor, recordAudit, requestIdOf } from "../shared/audit";
+import { currentDb, inTransaction } from "../shared/dbContext";
+import { staffGate, type StaffGate } from "../shared/auth/staffGate";
 import {
   mcpOauthClients,
   mcpOauthCodes,
@@ -131,20 +134,34 @@ export class SchedulingOAuthProvider implements OAuthServerProvider {
 
     // Only accept the password from a POST body. Never allow approval from a
     // query parameter, where credentials can leak into browser/server logs.
-    if (req.method !== "POST" || !verifyAdminPassword(req)) {
-      renderAuthorizationPage(res, client, req.method === "POST");
+    // 登入中且有權限的員工不用密碼；沒有員工身分時照舊用管理密碼。
+    const gate = await staffGate(req);
+    const approved = gate.kind === "admin" || (gate.kind === "legacy" && verifyAdminPassword(req));
+    if (req.method !== "POST" || !approved) {
+      renderAuthorizationPage(res, client, params.redirectUri, gate, req.method === "POST");
       return;
     }
 
     const code = opaqueToken();
-    await db.insert(mcpOauthCodes).values({
-      codeHash: digest(code),
-      clientId: client.client_id,
-      redirectUri: params.redirectUri,
-      codeChallenge: params.codeChallenge,
-      scopes,
-      resource,
-      expiresAt: new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS),
+    await inTransaction(async () => {
+      await currentDb().insert(mcpOauthCodes).values({
+        codeHash: digest(code),
+        clientId: client.client_id,
+        redirectUri: params.redirectUri,
+        codeChallenge: params.codeChallenge,
+        scopes,
+        resource,
+        expiresAt: new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS),
+      });
+      if (gate.kind === "admin") {
+        await recordAudit({
+          actor: adminActor(req),
+          requestId: requestIdOf(req),
+          action: "mcp.authorize",
+          entity: "mcp_client",
+          entityId: client.client_id,
+        });
+      }
     });
 
     const target = new URL(params.redirectUri);
@@ -335,7 +352,9 @@ export function registerSchedulingOAuthRoutes(app: Express): void {
 function renderAuthorizationPage(
   res: Response,
   client: OAuthClientInformationFull,
-  invalidPassword: boolean,
+  redirectUri: string,
+  gate: StaffGate,
+  rejected: boolean,
 ): void {
   const req = res.req as Request;
   const body = req.method === "POST" ? req.body : req.query;
@@ -356,7 +375,7 @@ function renderAuthorizationPage(
     })
     .join("\n");
   const clientName = client.client_name || "Grok MCP Connector";
-  const redirectHost = safeHostname(client.redirect_uris[0]);
+  const redirectHost = safeHostname(redirectUri);
   const authorizationUrl = new URL("/authorize", publicOrigin());
   const allowedFormOrigins = Array.from(new Set([
     authorizationUrl.origin,
@@ -369,7 +388,10 @@ function renderAuthorizationPage(
     }),
   ])).join(" ");
 
-  res.status(invalidPassword ? 401 : 200);
+  const staffName = gate.kind === "admin" ? `${req.staff!.employeeCode} ${req.staff!.name}` : null;
+  const error = gate.kind === "rejected" ? gate.message : rejected ? "管理員密碼不正確，請再試一次。" : null;
+
+  res.status(rejected ? 401 : gate.kind === "rejected" ? gate.status : 200);
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   // Cursor and other MCP clients may render this page in a sandboxed webview
   // with an opaque origin. In that context `form-action 'self'` does not match
@@ -392,10 +414,10 @@ button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;backgr
 <body><main><h1>授權 Grok 使用排班工具</h1>
 <p>此連線可查詢、新增、修改及刪除課程。請確認要求來自你正在設定的 Grok Connector。</p>
 <p class="meta">Client：${escapeHtml(clientName)}<br>回呼位置：${escapeHtml(redirectHost)}</p>
-${invalidPassword ? '<p class="error">管理員密碼不正確，請再試一次。</p>' : ""}
+${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="${escapeHtml(authorizationUrl.href)}">${hiddenFields}
-<label for="password">排班系統管理員密碼</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+${staffName ? `<p>授權人：${escapeHtml(staffName)}</p>` : `<label for="password">排班系統管理員密碼</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>`}
 <button type="submit">確認並授權</button></form></main></body></html>`);
 }
 

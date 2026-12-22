@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { syncRagicAll, getRagicSyncStatus } from "../ragic";
 import { requireAdminPassword } from "../shared/auth/adminPassword";
-import { ADMIN_ACTOR, recordTriggerAudit, requestIdOf } from "../shared/audit";
+import { adminActor, recordTriggerAudit, requestIdOf } from "../shared/audit";
 import { externalWakeConfigured } from './notificationWake/wake-readiness';
 import { enqueueExternalDateJob } from './notificationWake/wake-intake';
 
@@ -22,7 +22,7 @@ export function registerRagicRoutes(app: Express): void {
       // outcome. Per-row detail lives in the Ragic sync runs (#1).
       const audit = (result: string) =>
         recordTriggerAudit({
-          actor: ADMIN_ACTOR,
+          actor: adminActor(req),
           requestId: requestIdOf(req),
           action: "ragic.sync",
           entity: "ragic_sync",

@@ -2,7 +2,7 @@ import { isRealCoachName } from "@shared/scheduleRules";
 import type { Express, Request } from "express";
 import { format } from "date-fns";
 import type { AuditAction } from "@shared/auditActions";
-import { ADMIN_ACTOR, recordTriggerAudit, requestIdOf } from "../shared/audit";
+import { adminActor, recordTriggerAudit, requestIdOf } from "../shared/audit";
 import { storage } from "../storage";
 import {
   sendDailyTomorrowNotifications,
@@ -16,7 +16,7 @@ import { enqueueExternalDateJob } from './notificationWake/wake-intake';
 
 /** #3: a sent push cannot be rolled back, so it is recorded with its outcome. */
 const triggered = (req: Request, action: AuditAction, entityId: string, after: Record<string, unknown>, reason?: string) =>
-  recordTriggerAudit({ actor: ADMIN_ACTOR, requestId: requestIdOf(req), action, entity: "notification", entityId, after, reason });
+  recordTriggerAudit({ actor: adminActor(req), requestId: requestIdOf(req), action, entity: "notification", entityId, after, reason });
 
 export function registerNotifyRoutes(app: Express): void {
   app.get(

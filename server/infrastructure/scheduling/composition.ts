@@ -15,7 +15,7 @@ export function createSchedulingUseCases(context: { actor: string; requestId: st
     repository: new StorageScheduleMutationRepository(storage),
     unitOfWork: { run: inScheduleTransaction },
     locks: schedulingLocks(),
-    confirmation: createScheduleConfirmation(env.adminPassword),
+    confirmation: createScheduleConfirmation(env.scheduleConfirmSecret),
     audit: {
       async record(entry: ScheduleAuditEntry) {
         await recordAudit({ actor: context.actor, requestId: context.requestId, action: context.action,

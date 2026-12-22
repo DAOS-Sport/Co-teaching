@@ -1,4 +1,5 @@
 import { Link, useLocation } from "wouter";
+import { StaffMenu } from "@/components/staff-session";
 
 export type ActiveTab =
   | "coach-view"
@@ -59,11 +60,10 @@ export default function AdminLayout({
         <span className="text-sm font-bold text-primary whitespace-nowrap hidden sm:inline">
           五泳池課表整合系統
         </span>
-        {headerRight && (
-          <div className="flex items-center gap-2 ml-auto flex-shrink-0">
-            {headerRight}
-          </div>
-        )}
+        <div className="flex items-center gap-2 ml-auto flex-shrink-0">
+          {headerRight}
+          <StaffMenu />
+        </div>
       </header>
 
       {/* ── Row 2: Horizontal nav tabs ── */}

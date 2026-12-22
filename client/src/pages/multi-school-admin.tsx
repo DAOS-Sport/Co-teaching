@@ -13,6 +13,8 @@ import { zhTW } from 'date-fns/locale';
 import { School, ChevronLeft, ChevronRight, Edit, Plus, Save, X } from 'lucide-react';
 import type { ScheduleDto as Schedule, TimeSlotDto as TimeSlot, VenueDto as Venue, TeacherFeedbackDto as TeacherFeedback } from "@shared/contracts";
 import TeacherLinkManager from '@/components/teacher-link-manager';
+import { adminAuthHeaders } from "@/lib/adminAuth";
+import { StaffMenu } from "@/components/staff-session";
 
 // 多學校管理後台
 export default function MultiSchoolAdmin() {
@@ -75,9 +77,8 @@ export default function MultiSchoolAdmin() {
   const { data: feedbacks = [] } = useQuery<any[]>({
     queryKey: [`/api/${selectedSchool}/feedbacks`, 'all'],
     queryFn: async () => {
-      const adminPassword = (typeof window !== 'undefined' && sessionStorage.getItem('admin-password')) || '';
       const response = await fetch(`/api/admin/${selectedSchool}/feedbacks`, {
-        headers: adminPassword ? { 'x-admin-password': adminPassword } : {},
+        headers: adminAuthHeaders(),
       });
       if (!response.ok) {
         console.warn('獲取回覆狀態失敗:', response.status);
@@ -121,7 +122,7 @@ export default function MultiSchoolAdmin() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-password': sessionStorage.getItem('admin-password') || '',
+          ...adminAuthHeaders(),
         },
         body: JSON.stringify({
           ...data,
@@ -143,7 +144,7 @@ export default function MultiSchoolAdmin() {
     mutationFn: async (scheduleId: string) => {
       const response = await fetch(`/api/${selectedSchool}/schedules/${scheduleId}`, {
         method: 'DELETE',
-        headers: { 'x-admin-password': sessionStorage.getItem('admin-password') || '' },
+        headers: adminAuthHeaders(),
       });
       if (!response.ok) throw new Error('Failed to delete schedule');
       return response.json();
@@ -165,12 +166,15 @@ export default function MultiSchoolAdmin() {
               <School className="mr-2 h-6 w-6 text-blue-600" />
               多學校協作管理系統
             </h1>
-            <Button 
-              variant="outline" 
-              onClick={() => setLocation('/mgt-x9k7p2/schedule')}
-            >
-              返回主控台
-            </Button>
+            <div className="flex items-center gap-3">
+              <StaffMenu />
+              <Button
+                variant="outline"
+                onClick={() => setLocation('/mgt-x9k7p2/schedule')}
+              >
+                返回主控台
+              </Button>
+            </div>
           </div>
 
           {/* 導航欄 */}

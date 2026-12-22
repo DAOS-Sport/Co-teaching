@@ -1,5 +1,7 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { askConfirm } from "@/components/confirm-popup";
+// 舊密碼的標頭；員工登入時是空的，改由 cookie 帶身分。
+import { adminAuthHeaders } from "@/lib/adminAuth";
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
@@ -8,25 +10,12 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
-/**
- * Pulls the admin password out of sessionStorage, set by PasswordProtect
- * after a successful /api/admin/verify-password handshake. We attach it on
- * every request so admin-only endpoints (DELETE/PATCH/PUT on schedules etc.)
- * accept calls made via apiRequest without each caller threading the header
- * by hand.
- */
-function getAdminAuthHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const password = sessionStorage.getItem("admin-password");
-  return password ? { "x-admin-password": password } : {};
-}
-
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const headers: Record<string, string> = { ...getAdminAuthHeaders() };
+  const headers: Record<string, string> = { ...adminAuthHeaders() };
   if (data) headers["Content-Type"] = "application/json";
 
   const res = await fetch(url, {
@@ -90,7 +79,7 @@ export async function apiRequestWithConfirm(
   const send = (confirmWarnings: string[], confirmationToken?: string) =>
     fetch(url, {
       method,
-      headers: { ...getAdminAuthHeaders(), "Content-Type": "application/json" },
+      headers: { ...adminAuthHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ ...data, confirmWarnings, confirmationToken }),
       credentials: "include",
     });
@@ -131,7 +120,7 @@ export const getQueryFn: <T>(options: {
   async ({ queryKey }) => {
     const res = await fetch(queryKey.join("/") as string, {
       credentials: "include",
-      headers: getAdminAuthHeaders(),
+      headers: adminAuthHeaders(),
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {

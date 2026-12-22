@@ -15,7 +15,7 @@ import { mondayOf } from "../../core/scheduling/policies";
 const classExpression = getTableConfig(schedules).indexes.find(i => i.config.name === "uniq_schedule_class_in_cell")?.config.columns[3] as SQL;
 if (!classExpression) throw new Error("SCHEDULE_CLASS_IDENTITY_MISSING");
 const selected = { ...getTableColumns(schedules), classKey: sql<string>`coalesce(${classExpression}, '')` };
-const codec = () => createBatchConfirmation(env.adminPassword);
+const codec = () => createBatchConfirmation(env.scheduleConfirmSecret);
 export type BatchImportOptions = { providedFieldsByLine?: Record<number, ImportRow["providedFields"]> };
 let testClassIdentity: ((names: string[]) => Promise<Map<string, string>>) | null = null;
 /** Explicit fixture seam; real SQL/index identity is exercised on PostgreSQL. */

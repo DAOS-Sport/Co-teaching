@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { env } from "../../config/env";
-import { verifyAdminPassword } from "./adminPassword";
+import { isAdminRequest, verifyAdminPassword } from "./adminPassword";
+import { staffAuthSettings } from "./staffGate";
 
 /**
  * Teacher-portal endpoints (multi-school feedbacks) used to be wide-open.
@@ -28,8 +29,12 @@ export function requireTeacherPortalAuth(
   res: Response,
   next: NextFunction
 ) {
-  if (verifyAdminPassword(req)) return next();
+  const byToken = () => requireTeacherPortalToken(req, res, next);
+  if (!staffAuthSettings(req)) return verifyAdminPassword(req) ? next() : byToken();
+  return void isAdminRequest(req).then((admin) => admin ? next() : void byToken());
+}
 
+function requireTeacherPortalToken(req: Request, res: Response, next: NextFunction) {
   const expected = env.teacherPortalToken;
   if (!expected) {
     return res.status(503).json({

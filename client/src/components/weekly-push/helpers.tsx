@@ -9,6 +9,7 @@ import {
   Clock,
 } from "lucide-react";
 import type { WeeklyPushRunDto as WeeklyPushRun, WeeklyPushRecipientDto as WeeklyPushRecipient } from "@shared/contracts";
+import { adminPassword } from "@/lib/adminAuth";
 
 export interface RunsResponse {
   runs: WeeklyPushRun[];
@@ -19,10 +20,7 @@ export interface RunDetailResponse {
   recipients: WeeklyPushRecipient[];
 }
 
-export const adminPassword = (): string =>
-  (typeof window !== "undefined" &&
-    sessionStorage.getItem("admin-password")) ||
-  "";
+export { adminPassword };
 
 export function fmtDate(value: string | Date | null | undefined): string {
   if (!value) return "—";
