@@ -1,5 +1,6 @@
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import { StaffMenu } from "@/components/staff-session";
 import { useEffect, useState, useRef } from "react";
 import { useLocation } from "wouter";
 import { isUnauthorizedError } from "@/lib/authUtils";
@@ -79,6 +80,7 @@ export default function AdminSchedule() {
               <span className="text-sm bg-primary text-primary-foreground px-3 py-1 rounded-full">
                 管理員模式
               </span>
+              <StaffMenu />
               {user && (
                 <>
                   <div className="flex items-center space-x-2">

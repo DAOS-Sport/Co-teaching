@@ -29,6 +29,7 @@ import {
   getExtendedWeekdayNames,
   getExtendedWeekEnd,
 } from "@/utils/special-workdays";
+import { adminPassword as readAdminPassword } from "@/lib/adminAuth";
 
 type ImportPreview = BatchPreview & { venue: { id: string; name: string } | null; mode: ScheduleImportMode };
 
@@ -199,10 +200,7 @@ function VenueScheduleEditContent() {
     locationInitialized.current = true;
   }, [selectedVenue, currentWeek]);
 
-  const adminPassword =
-    typeof window !== "undefined"
-      ? sessionStorage.getItem("admin-password") || ""
-      : "";
+  const adminPassword = readAdminPassword();
 
   const saveClass = async (data: { date: string; timeSlotId: string; className: string }) => {
     const key = scheduleCellKey(selectedVenue, data.date, data.timeSlotId);

@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdminPassword } from "../shared/auth/adminPassword";
 import { inScheduleTransaction as inTransaction } from "../infrastructure/scheduling/transaction";
-import { ADMIN_ACTOR, recordAudit, requestIdOf } from "../shared/audit";
+import { adminActor, recordAudit, requestIdOf } from "../shared/audit";
 
 export function registerVenueRoutes(app: Express): void {
   app.get("/api/venues", async (_req, res) => {
@@ -27,7 +27,7 @@ export function registerVenueRoutes(app: Express): void {
       const venue = await inTransaction(async () => {
         const created = await storage.createVenue(name, color);
         await recordAudit({
-          actor: ADMIN_ACTOR,
+          actor: adminActor(req),
           requestId: requestIdOf(req),
           action: "venue.create",
           entity: "venue",
@@ -51,7 +51,7 @@ export function registerVenueRoutes(app: Express): void {
         const venue = (await storage.getVenues()).find((v) => v.id === req.params.id);
         await storage.deleteVenue(req.params.id);
         await recordAudit({
-          actor: ADMIN_ACTOR,
+          actor: adminActor(req),
           requestId: requestIdOf(req),
           action: "venue.delete",
           entity: "venue",
@@ -97,7 +97,7 @@ export function registerVenueRoutes(app: Express): void {
           const pick = (i: typeof saved | undefined) =>
             i ? { videoUrl: i.videoUrl, description: i.description, mapUrl: i.mapUrl } : null;
           await recordAudit({
-            actor: ADMIN_ACTOR,
+            actor: adminActor(req),
             requestId: requestIdOf(req),
             action: "venue_info.update",
             entity: "venue_info",

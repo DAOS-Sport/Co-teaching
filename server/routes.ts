@@ -12,6 +12,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 
 import { setupAuth } from "./replitAuth";
+import { installStaffAuth } from "./shared/auth/staffAuth";
 import { assertBootConfig } from "./infra/startup";
 import { registerAllModules } from "./modules/_registry";
 import { registerRemoteMcpRoutes } from "./mcp/remoteMcp.routes";
@@ -28,6 +29,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // 1. Auth middleware (sessions + Replit OIDC)
   await setupAuth(app);
+  // 員工中央登入：要在既有登入之後、功能模組之前。
+  installStaffAuth(app);
 
   // 4. All feature modules
   registerAllModules(app);

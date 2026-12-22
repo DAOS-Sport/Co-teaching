@@ -5,9 +5,12 @@ import { currentDb, isInTransaction } from "./dbContext";
 import { recordAppLog } from "./appLog";
 import { storage } from "../storage";
 
-/** Who did it (10/14: one shared admin login, no personal accounts). */
+/** 舊的共用密碼登入分不出是誰（10/14），沿用原字樣。 */
 export const ADMIN_ACTOR = "共用管理員";
 export const MCP_ACTOR = "MCP";
+/** 員工中央登入記「員工編號 姓名」；舊登入記 ADMIN_ACTOR。 */
+export const adminActor = (req: Request) =>
+  req.staff ? `${req.staff.employeeCode} ${req.staff.name}` : ADMIN_ACTOR;
 export const coachActor = (name: string) => `教練：${name}`;
 
 export interface AuditEntry {

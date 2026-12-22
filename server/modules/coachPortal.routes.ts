@@ -9,9 +9,9 @@ import {
   resolveCoachToken,
   verifyCoachSessionFor,
 } from "../shared/auth/coachPortalSession";
-import { requireAdminPassword, verifyAdminPassword } from "../shared/auth/adminPassword";
+import { isAdminRequest, requireAdminPassword } from "../shared/auth/adminPassword";
 import { inScheduleTransaction as inTransaction } from "../infrastructure/scheduling/transaction";
-import { ADMIN_ACTOR, coachActor, coachFields, recordAudit, requestIdOf } from "../shared/audit";
+import { adminActor, coachActor, coachFields, recordAudit, requestIdOf } from "../shared/audit";
 
 /** #3: the coach binds their own LINE to an existing account. */
 async function auditedLineLink(req: Request, coachUserId: string, lineId: string) {
@@ -40,7 +40,7 @@ async function auditedLineLink(req: Request, coachUserId: string, lineId: string
  * rejected before any database read.
  */
 async function rejectUnlessCoachSelfOrAdmin(req: Request, coachName: string): Promise<401 | 403 | null> {
-  if (verifyAdminPassword(req)) return null;
+  if (await isAdminRequest(req)) return null;
   const session = await resolveCoachToken(req);
   if (!session) return 401;
   const authUser = await storage.getCoachUserById(session.coachUserId);
@@ -207,7 +207,7 @@ export function registerCoachPortalRoutes(app: Express): void {
     try {
       const { identifier } = req.params;
 
-      const isAdmin = verifyAdminPassword(req);
+      const isAdmin = await isAdminRequest(req);
       if (!isAdmin) {
         const token = readCoachSessionToken(req);
         const session = await verifyCoachSessionFor(token, identifier);
@@ -326,7 +326,7 @@ export function registerCoachPortalRoutes(app: Express): void {
           .json({ message: "Missing coachName, weekStart, or slots" });
       }
       // 確認寫入者只能修改自己的資料（管理員可繞過）
-      const isAdmin = verifyAdminPassword(req);
+      const isAdmin = await isAdminRequest(req);
       if (!isAdmin) {
         const session = await resolveCoachToken(req);
         if (!session) {
@@ -359,7 +359,7 @@ export function registerCoachPortalRoutes(app: Express): void {
           availableSlots
         );
         await recordAudit({
-          actor: isAdmin ? ADMIN_ACTOR : coachActor(coachName),
+          actor: isAdmin ? adminActor(req) : coachActor(coachName),
           requestId: requestIdOf(req),
           action: "availability.save",
           entity: "coach_availability",

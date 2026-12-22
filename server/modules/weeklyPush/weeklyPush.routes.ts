@@ -23,7 +23,7 @@ import { featureFlags } from "../../config/featureFlags";
 import { areWeeklyPushWorkersReady } from "./weeklyPush.worker";
 import { reconcileWeeklyPushRun } from "./weeklyPush.reconcile";
 import type { AuditAction } from "@shared/auditActions";
-import { ADMIN_ACTOR, recordTriggerAudit, requestIdOf } from "../../shared/audit";
+import { adminActor, recordTriggerAudit, requestIdOf } from "../../shared/audit";
 import { externalWakeConfigured, getWakeReadiness } from '../notificationWake/wake-readiness';
 import { enqueueSavedRunRecovery } from '../notificationWake/wake-intake';
 
@@ -34,7 +34,7 @@ async function intakeReady():Promise<boolean> {
 
 /** #3: queued pushes run on their own workers; record the trigger and its result. */
 const triggered = (req: Request, action: AuditAction, runId: string, after: Record<string, unknown>) =>
-  recordTriggerAudit({ actor: ADMIN_ACTOR, requestId: requestIdOf(req), action, entity: "weekly_push", entityId: runId, after });
+  recordTriggerAudit({ actor: adminActor(req), requestId: requestIdOf(req), action, entity: "weekly_push", entityId: runId, after });
 
 const enqueueBodySchema = z.object({
   weekStartDate: z

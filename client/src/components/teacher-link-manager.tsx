@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { adminAuthHeaders } from "@/lib/adminAuth";
 
 type School = { code: string; name: string };
 type Teacher = { id: string; teacherName: string; subject: string | null };
@@ -21,9 +22,7 @@ type TeacherLink = {
   createdAt: string;
 };
 
-const adminHeaders = (): Record<string, string> => ({
-  "x-admin-password": sessionStorage.getItem("admin-password") || "",
-});
+const adminHeaders = adminAuthHeaders;
 
 export default function TeacherLinkManager() {
   const { toast } = useToast();

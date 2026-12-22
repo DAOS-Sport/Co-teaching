@@ -22,13 +22,11 @@ import { useToast } from "@/hooks/use-toast";
 import * as XLSX from "xlsx";
 import type { CoachUserDto as CoachUser, VenueDto as Venue, VenueInfoDto as VenueInfo } from "@shared/contracts";
 import AdminLayout from "@/components/admin-layout";
+import { adminPassword } from "@/lib/adminAuth";
 
 // Read from sessionStorage on every call so we always pick up whatever
 // PasswordProtect wrote after the user signed in — never a stale empty
 // string captured at module load. The literal is never embedded in source.
-const adminPassword = (): string =>
-  (typeof window !== "undefined" && sessionStorage.getItem("admin-password")) || "";
-
 function CoachApprovalContent() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<"users" | "rules" | "venues" | "notify">("users");

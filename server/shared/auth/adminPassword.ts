@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { env } from "../../config/env";
+import { staffAuthSettings, staffGate } from "./staffGate";
 
 /**
  * Narrow lookup helper — pulls a string field from a record-shaped value
@@ -44,16 +45,31 @@ export function verifyAdminPassword(req: Request): boolean {
   return provided === env.adminPassword;
 }
 
+/** 有權限的員工或正確的舊密碼才算管理員。 */
+export async function isAdminRequest(req: Request): Promise<boolean> {
+  const gate = await staffGate(req);
+  return gate.kind === "legacy" ? verifyAdminPassword(req) : gate.kind === "admin";
+}
+
 /**
- * Express middleware: rejects requests without a valid admin password.
+ * Express middleware: rejects requests without an admin identity
+ * (員工中央登入，或舊的管理員密碼).
  */
 export function requireAdminPassword(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
-  if (!verifyAdminPassword(req)) {
-    return res.status(401).json({ message: "需要管理員密碼" });
-  }
-  next();
+  const byPassword = () => {
+    if (!verifyAdminPassword(req)) {
+      return res.status(401).json({ message: "需要管理員密碼" });
+    }
+    next();
+  };
+  if (!staffAuthSettings(req)) return byPassword();
+  return void staffGate(req).then((gate) => {
+    if (gate.kind === "legacy") return void byPassword();
+    if (gate.kind === "rejected") return void res.status(gate.status).json({ message: gate.message });
+    next();
+  });
 }

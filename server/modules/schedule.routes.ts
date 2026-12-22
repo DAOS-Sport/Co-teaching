@@ -9,7 +9,7 @@ import { insertScheduleSchema, type Schedule } from "@shared/schema";
 import type { AuditAction } from "@shared/auditActions";
 import { inScheduleTransaction } from "../infrastructure/scheduling/transaction";
 import {
-  ADMIN_ACTOR,
+  adminActor,
   recordAudit,
   requestIdOf,
   scheduleContext,
@@ -51,7 +51,7 @@ const readExpectedVersion = (value: unknown): number | null => {
 
 /** Common application policy; input parsing and HTTP error mapping stay here. */
 async function mutateSchedule(req: Request, action: AuditAction, patch: ScheduleUpdate, assign = false) {
-  const auditContext = { actor: ADMIN_ACTOR, requestId: requestIdOf(req) ?? null };
+  const auditContext = { actor: adminActor(req), requestId: requestIdOf(req) ?? null };
   const useCases = createSchedulingUseCases({ ...auditContext, action });
   const input = { scheduleId: req.params.id, expectedVersion: readExpectedVersion(req.body?.expectedVersion),
     patch, confirmWarnings: req.body?.confirmWarnings, confirmationToken: req.body?.confirmationToken,
@@ -70,7 +70,7 @@ async function auditedScheduleWrite(
   return inScheduleTransaction(async () => {
     const saved = await write();
     await recordAudit({
-      actor: ADMIN_ACTOR,
+      actor: adminActor(req),
       requestId: requestIdOf(req),
       action,
       entity: "schedule",
@@ -93,7 +93,7 @@ async function auditedBatch<T>(
   return inScheduleTransaction(async () => {
     const result = await write();
     const after = summary(result);
-    if (after) await recordAudit({ actor: ADMIN_ACTOR, requestId: requestIdOf(req), ...entry, after });
+    if (after) await recordAudit({ actor: adminActor(req), requestId: requestIdOf(req), ...entry, after });
     return result;
   });
 }
@@ -118,7 +118,7 @@ export function registerScheduleRoutes(app: Express): void {
   app.post("/api/schedules", requireAdminPassword, async (req, res) => {
     try {
       const validatedData = insertScheduleSchema.parse(req.body);
-      const auditContext = { actor: ADMIN_ACTOR, requestId: requestIdOf(req) ?? null };
+      const auditContext = { actor: adminActor(req), requestId: requestIdOf(req) ?? null };
       const schedule = await createSchedulingUseCases({ ...auditContext, action: "schedule.create" }).createSchedule({
         values: validatedData, confirmWarnings: req.body?.confirmWarnings,
         confirmationToken: req.body?.confirmationToken, auditContext,
