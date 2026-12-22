@@ -22,6 +22,8 @@ import {
 import { db } from "../db";
 import { env } from "../config/env";
 import { verifyAdminPassword } from "../shared/auth/adminPassword";
+import { adminActor, recordAudit, requestIdOf } from "../shared/audit";
+import { currentDb, inTransaction } from "../shared/dbContext";
 import { staffGate, type StaffGate } from "../shared/auth/staffGate";
 import {
   mcpOauthClients,
@@ -136,19 +138,30 @@ export class SchedulingOAuthProvider implements OAuthServerProvider {
     const gate = await staffGate(req);
     const approved = gate.kind === "admin" || (gate.kind === "legacy" && verifyAdminPassword(req));
     if (req.method !== "POST" || !approved) {
-      renderAuthorizationPage(res, client, gate, req.method === "POST");
+      renderAuthorizationPage(res, client, params.redirectUri, gate, req.method === "POST");
       return;
     }
 
     const code = opaqueToken();
-    await db.insert(mcpOauthCodes).values({
-      codeHash: digest(code),
-      clientId: client.client_id,
-      redirectUri: params.redirectUri,
-      codeChallenge: params.codeChallenge,
-      scopes,
-      resource,
-      expiresAt: new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS),
+    await inTransaction(async () => {
+      await currentDb().insert(mcpOauthCodes).values({
+        codeHash: digest(code),
+        clientId: client.client_id,
+        redirectUri: params.redirectUri,
+        codeChallenge: params.codeChallenge,
+        scopes,
+        resource,
+        expiresAt: new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS),
+      });
+      if (gate.kind === "admin") {
+        await recordAudit({
+          actor: adminActor(req),
+          requestId: requestIdOf(req),
+          action: "mcp.authorize",
+          entity: "mcp_client",
+          entityId: client.client_id,
+        });
+      }
     });
 
     const target = new URL(params.redirectUri);
@@ -339,6 +352,7 @@ export function registerSchedulingOAuthRoutes(app: Express): void {
 function renderAuthorizationPage(
   res: Response,
   client: OAuthClientInformationFull,
+  redirectUri: string,
   gate: StaffGate,
   rejected: boolean,
 ): void {
@@ -361,7 +375,7 @@ function renderAuthorizationPage(
     })
     .join("\n");
   const clientName = client.client_name || "Grok MCP Connector";
-  const redirectHost = safeHostname(client.redirect_uris[0]);
+  const redirectHost = safeHostname(redirectUri);
   const authorizationUrl = new URL("/authorize", publicOrigin());
   const allowedFormOrigins = Array.from(new Set([
     authorizationUrl.origin,

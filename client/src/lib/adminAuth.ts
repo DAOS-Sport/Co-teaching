@@ -62,7 +62,6 @@ export type AdminGate =
 const CENTRAL_MESSAGES: Record<string, string> = {
   down: "目前連不上登入中心。請稍後再試，或改用舊登入。",
   denied: "這個帳號沒有此系統權限。請換帳號登入，或改用舊登入。",
-  permissions: "系統查不到權限表，中央登入暫時無法使用。請改用舊登入並通知資訊人員。",
 };
 export const LOOP_MESSAGE = "登入沒有完成。請再試一次，或改用舊登入。";
 
@@ -102,6 +101,25 @@ export function startCentralLogin(page: PageLocation & { replace(url: string): v
 }
 
 export const clearCentralAttempt = () => sessionStorage.removeItem(CENTRAL_ATTEMPT_KEY);
+
+/**
+ * 定時確認員工登入狀態。確認過期（401）就停止定時查詢；
+ * 之後呼叫 check 得到已登入（200）再恢復。
+ */
+export function watchStaffSession(query: () => Promise<number>, intervalMs = 30_000) {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
+  const pause = () => { clearInterval(timer); timer = undefined; };
+  const check = async () => {
+    const status = await query();
+    if (stopped) return;
+    if (status === 401) pause();
+    else if (status === 200) resume();
+  };
+  const resume = () => { timer ??= setInterval(() => void check(), intervalMs); };
+  resume();
+  return { check, stop: () => { stopped = true; pause(); } };
+}
 
 export async function fetchAdminSession(): Promise<{ status: number; body: unknown }> {
   try {

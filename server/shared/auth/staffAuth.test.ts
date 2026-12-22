@@ -65,10 +65,15 @@ async function startApp(t: TestContext, env: Env = fullEnv) {
   const { db } = await import("../../db");
   const { setBaseDbForTest } = await import("../dbContext");
   const { setAuditWriterForTest } = await import("../audit");
+  const { apiLogMiddleware, setAppLogWriterForTest, flushAppLogForTest } = await import("../appLog");
 
   const audits: Array<{ actor: string; action: string }> = [];
   setAuditWriterForTest(async (entry) => { audits.push(entry); });
-  setBaseDbForTest({ transaction: (fn: (tx: unknown) => unknown) => fn({ execute: async () => ({ rows: [] }) }) });
+  const oauthCodes: unknown[] = [];
+  const insert = () => ({ values: async (row: unknown) => { oauthCodes.push(row); } });
+  setBaseDbForTest({ transaction: (fn: (tx: unknown) => unknown) => fn({ execute: async () => ({ rows: [] }), insert }) });
+  const logged: Array<{ route?: string | null; status?: number | null }> = [];
+  setAppLogWriterForTest(async (entries) => { logged.push(...entries); });
   const coach = { id: "synthetic-coach", name: "虛構教練", linkedCoachName: null, lineId: "synthetic-line", phone: null, email: null, status: "approved" };
   Object.assign(storage, {
     getSetting: async () => "舊守則",
@@ -78,27 +83,27 @@ async function startApp(t: TestContext, env: Env = fullEnv) {
     getCoachAvailabilityForCoach: async () => [],
     upsertCoachAvailability: async () => {},
   });
-  const oauthCodes: unknown[] = [];
-  Object.assign(db, { insert: () => ({ values: async (row: unknown) => { oauthCodes.push(row); } }) });
+  Object.assign(db, { insert });
+  const redirectUris = ["http://127.0.0.1:9/cb"];
   Object.assign(schedulingOAuthProvider.clientsStore, {
-    getClient: async () => ({ client_id: "synthetic-client", redirect_uris: ["http://127.0.0.1:9/cb"], token_endpoint_auth_method: "none" }),
+    getClient: async () => ({ client_id: "synthetic-client", redirect_uris: redirectUris, token_endpoint_auth_method: "none" }),
   });
 
   const central = await startCentral(t);
   const app = express();
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
+  app.use(apiLogMiddleware);
   const base = await listen(t, http.createServer(app));
   registerNotificationWakeRoutes(app);
   const clock = { offset: 0 };
-  // lookup：行政櫃台可進；改 state 模擬權限被收回或權限表不存在
-  const permission = { allowed: ["主管職", "行政專員", "資訊工程師", "行政櫃台"], broken: false, calls: 0 };
+  // lookup：行政櫃台可進；改 state 模擬權限被收回
+  const permission = { allowed: ["主管職", "行政專員", "資訊工程師", "行政櫃台"], calls: 0 };
   const auth = installStaffAuth(app, env(central.issuer, base), {
     now: () => Date.now() + clock.offset,
     revocationPollMs: 20,
-    canAccessAdmin: async (roles) => {
+    canAccessAdmin: (roles) => {
       permission.calls += 1;
-      if (permission.broken) throw new Error('relation "staff_roles" does not exist');
       return roles.some((role) => permission.allowed.includes(role));
     },
   });
@@ -149,7 +154,8 @@ async function startApp(t: TestContext, env: Env = fullEnv) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   };
-  return { central, base, same, jar, clock, permission, audits, oauthCodes, request, centralLogin, writeRules, waitForRevocationPoll };
+  const appLogRows = async () => { await flushAppLogForTest(); return logged; };
+  return { central, base, same, jar, clock, permission, audits, oauthCodes, redirectUris, appLogRows, request, centralLogin, writeRules, waitForRevocationPoll };
 }
 
 test("員工登入後可進後台，不必帶密碼，操作紀錄記員工編號與姓名；換人後記新的人", async (t) => {
@@ -182,33 +188,22 @@ test("沒登入：後台 API 回 401，/__auth/login 導向中央", async (t) =>
   assert.ok(login.location!.startsWith(`${app.central.issuer}/auth?`));
 });
 
-for (const [name, setup, reason] of [
-  ["角色沒有權限", (app: Awaited<ReturnType<typeof startApp>>) => { app.central.state.roles = ["教練"]; }, "denied"],
-  ["權限表不存在或查不到", (app: Awaited<ReturnType<typeof startApp>>) => { app.permission.broken = true; }, "permissions"],
-] as const) {
-  test(`${name}：拒絕中央登入、不發 cookie 並帶原因；舊登入照常`, async (t) => {
-    t.mock.method(console, "error", () => {});
-    const app = await startApp(t);
-    setup(app);
-    const callback = await app.centralLogin();
-    assert.deepEqual([callback.status, callback.location], [303, `${PAGE}?central=${reason}`]);
-    assert.equal(app.jar.has("daos_auth"), false);
-    assert.equal((await app.writeRules(app.same)).status, 401);
-    assert.equal((await app.writeRules(PASSWORD)).status, 200);
-  });
-}
+test("角色沒有權限：拒絕中央登入、不發 cookie 並帶原因；舊登入照常", async (t) => {
+  const app = await startApp(t);
+  app.central.state.roles = ["教練"];
+  const callback = await app.centralLogin();
+  assert.deepEqual([callback.status, callback.location], [303, `${PAGE}?central=denied`]);
+  assert.equal(app.jar.has("daos_auth"), false);
+  assert.equal((await app.writeRules(app.same)).status, 401);
+  assert.equal((await app.writeRules(PASSWORD)).status, 200);
+});
 
-test("登入後權限被收回回 403、查不到回 503，帶舊密碼也一樣", async (t) => {
-  t.mock.method(console, "error", () => {});
+test("登入後權限被收回回 403，帶舊密碼也一樣", async (t) => {
   const app = await startApp(t);
   await app.centralLogin();
   app.permission.allowed = [];
   assert.equal((await app.writeRules({ ...app.same, ...PASSWORD })).status, 403);
   assert.equal((await app.request("/api/admin/session")).status, 403);
-  app.permission.broken = true;
-  const reply = await app.writeRules({ ...app.same, ...PASSWORD });
-  assert.equal(reply.status, 503);
-  assert.match(reply.body.message, /權限表/);
   assert.equal(app.audits.length, 0);
 });
 
@@ -306,6 +301,51 @@ test("MCP 授權頁：登入中的員工免密碼授權，跨站送出被拒；�
   assert.equal(app.oauthCodes.length, 1);
   assert.equal((await app.request("/authorize", "POST", query, app.same)).status, 302);
   assert.equal(app.oauthCodes.length, 2);
+});
+
+const authorizeQuery = (redirectUri: string) => new URLSearchParams({ client_id: "synthetic-client", redirect_uri: redirectUri, response_type: "code", code_challenge: "c".repeat(43), code_challenge_method: "S256" }).toString();
+
+test("MCP 授權頁顯示的回呼位置是這次實際要導向的主機", async (t) => {
+  const app = await startApp(t);
+  app.redirectUris.splice(0, 1, "https://first.example/cb", "https://second.example/cb");
+  await app.centralLogin();
+  const page = await app.request(`/authorize?${authorizeQuery("https://second.example/cb")}`);
+  assert.match(page.body, /回呼位置：second\.example</);
+  assert.doesNotMatch(page.body, /回呼位置：first\.example/);
+  const reply = await app.request("/authorize", "POST", authorizeQuery("https://second.example/cb"), app.same);
+  assert.equal(new URL(reply.location!).host, "second.example");
+});
+
+test("員工授權 MCP 時操作紀錄留下員工與 clientId，不含授權碼；舊密碼授權不另記", async (t) => {
+  const app = await startApp(t);
+  const query = authorizeQuery(app.redirectUris[0]);
+  assert.equal((await app.request("/authorize", "POST", `${query}&password=synthetic-staff-admin`)).status, 302);
+  assert.equal(app.audits.length, 0);
+  await app.centralLogin();
+  const reply = await app.request("/authorize", "POST", query, app.same);
+  assert.deepEqual(app.audits, [{ actor: "9000001 測試甲", requestId: null, action: "mcp.authorize", entity: "mcp_client", entityId: "synthetic-client" }]);
+  assert.ok(!JSON.stringify(app.audits).includes(new URL(reply.location!).searchParams.get("code")!));
+});
+
+test("未登入或登入過期時查登入狀態不寫 app_log，其他拒絕照記", async (t) => {
+  const app = await startApp(t);
+  assert.equal((await app.request("/api/admin/session")).status, 401);
+  await app.centralLogin();
+  app.clock.offset = 36_001_000;
+  assert.equal((await app.request("/api/admin/session")).status, 401);
+  assert.equal((await app.writeRules(app.same)).status, 401);
+  assert.deepEqual((await app.appLogRows()).map((row) => [row.route, row.status]), [["/api/admin/settings/coach-rules", 401]]);
+});
+
+test("四種角色放行，其他角色與空角色拒絕", async () => {
+  const { canAccessAdmin } = await import("./staffPermissions");
+  for (const role of ["主管職", "行政專員", "資訊工程師", "行政櫃台"]) {
+    assert.equal(await canAccessAdmin([role]), true, role);
+    assert.equal(await canAccessAdmin(["教練", role]), true, role);
+  }
+  for (const roles of [[], [""], ["教練"], ["救生員", "教練"], ["行政櫃台 "], ["constructor"]]) {
+    assert.equal(await canAccessAdmin(roles), false, JSON.stringify(roles));
+  }
 });
 
 test("中央連不上時導回後台頁，舊登入可用", async (t) => {

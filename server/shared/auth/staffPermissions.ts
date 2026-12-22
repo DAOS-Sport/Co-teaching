@@ -1,14 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { staffRoles } from "@shared/schema";
-import { currentDb } from "../dbContext";
+/** 可以進入系統後台的員工角色。 */
+const ADMIN_ROLES: ReadonlySet<string> = new Set(["主管職", "行政專員", "資訊工程師", "行政櫃台"]);
 
-/** 角色對系統權限查 staff_roles；表不存在或查詢失敗會丟出例外，由呼叫端拒絕。 */
-export async function canAccessAdmin(roles: string[]): Promise<boolean> {
-  if (roles.length === 0) return false;
-  const rows = await currentDb()
-    .select({ roleCode: staffRoles.roleCode })
-    .from(staffRoles)
-    .where(and(inArray(staffRoles.roleCode, roles), eq(staffRoles.canAccessAdmin, true)))
-    .limit(1);
-  return rows.length > 0;
-}
+export const canAccessAdmin = (roles: string[]): boolean => roles.some((role) => ADMIN_ROLES.has(role));

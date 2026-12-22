@@ -97,10 +97,11 @@ export function routeTemplate(req: Request): string {
   return typeof path === "string" ? `${req.baseUrl ?? ""}${path}` : UNMATCHED_ROUTE;
 }
 
-// The IT page polls these; logging their own refusals would fill the log.
+// Pages poll these; logging their own refusals would fill the log.
 const NOT_LOGGED = (route: string, status: number) => route.startsWith("/api/admin/it")
   || route === "/api/internal/notification-wake"
-  || (route === "/api/admin/weekly-push/readiness" && status === 503);
+  || (route === "/api/admin/weekly-push/readiness" && status === 503)
+  || (route === "/api/admin/session" && status === 401);
 
 /** Records every /api response with status >= 400 after it is sent. */
 export function apiLogMiddleware(req: Request, res: Response, next: NextFunction): void {

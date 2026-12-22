@@ -34,6 +34,7 @@ export const AUDIT_ACTION_LABELS = {
   "weekly_push.cancel": "取消週推播",
   "weekly_push.reconcile": "對帳週推播",
   "weekly_push.retry": "重試週推播",
+  "mcp.authorize": "授權 MCP 連線",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;
@@ -51,6 +52,7 @@ export const AUDIT_ENTITY_GROUPS = {
   notification: "trigger",
   ragic_sync: "trigger",
   weekly_push: "trigger",
+  mcp_client: "mcp",
 } as const;
 
 export type AuditEntity = keyof typeof AUDIT_ENTITY_GROUPS;

@@ -127,6 +127,7 @@ const ACTIVITY_FILTERS: { key: string; label: string }[] = [
   { key: "availability", label: "教練時段" },
   { key: "coach", label: "教練帳號" },
   { key: "trigger", label: "推播與同步" },
+  { key: "mcp", label: "MCP 授權" },
 ];
 
 const ACTION_LABELS: Record<string, string> = AUDIT_ACTION_LABELS;

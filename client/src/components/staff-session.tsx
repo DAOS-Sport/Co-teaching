@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { adminReturnUrl, centralLoginUrl, clearCentralAttempt, fetchAdminSession, type Staff } from "@/lib/adminAuth";
+import { adminReturnUrl, centralLoginUrl, clearCentralAttempt, fetchAdminSession, watchStaffSession, type Staff } from "@/lib/adminAuth";
 
 export const StaffContext = createContext<Staff | null>(null);
 
@@ -56,7 +56,7 @@ export function SessionExpiredBar({ staff }: { staff: Staff }) {
   const [message, setMessage] = useState<string | null>(null);
   const check = useCallback(async () => {
     const { status, body } = await fetchAdminSession();
-    if (status === 0) return;
+    if (status === 0) return status;
     const session = body as { staff?: Staff; message?: string } | null;
     if (status === 200 && session?.staff?.employeeCode === staff.employeeCode) {
       setMessage((previous) => {
@@ -70,22 +70,24 @@ export function SessionExpiredBar({ staff }: { staff: Staff }) {
     } else {
       setMessage(session?.message || "目前無法確認登入狀態。");
     }
+    return status;
   }, [staff.employeeCode]);
 
   useEffect(() => {
+    // 有些頁面直接用 fetch，錯誤不會經過 react-query，所以另外定時確認。
+    const watcher = watchStaffSession(check);
+    const onFocus = () => void watcher.check();
     const onFailure = (event: { type: string; action?: { type: string } }) => {
-      if (event.type === "updated" && event.action?.type === "error") void check();
+      if (event.type === "updated" && event.action?.type === "error") void watcher.check();
     };
     const offQueries = queryClient.getQueryCache().subscribe(onFailure);
     const offMutations = queryClient.getMutationCache().subscribe(onFailure);
-    // 有些頁面直接用 fetch，錯誤不會經過 react-query，所以另外定時確認。
-    const timer = window.setInterval(() => void check(), 30_000);
-    window.addEventListener("focus", check);
+    window.addEventListener("focus", onFocus);
     return () => {
       offQueries();
       offMutations();
-      window.clearInterval(timer);
-      window.removeEventListener("focus", check);
+      watcher.stop();
+      window.removeEventListener("focus", onFocus);
     };
   }, [check]);
 

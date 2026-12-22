@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import {
   adminAuthHeaders, adminPassword, adminReturnUrl, decideAdminGate, forgetAdminPassword,
-  rememberAdminPassword, restoreAdminPassword, startCentralLogin,
+  rememberAdminPassword, restoreAdminPassword, startCentralLogin, watchStaffSession,
 } from "./adminAuth";
 
 function fakeStorage() {
@@ -35,8 +35,8 @@ test("這個分頁已用舊密碼登入時，不強制導向中央（舊登入�
   assert.equal(decideAdminGate(403, { centralLogin: true }, "", true).view, "stuck");
 });
 
-test("中央連不上、拒絕、沒權限或查不到權限表時停下來說明，不自動導向", () => {
-  for (const search of ["?central=down", "?central=denied", "?central=permissions"]) {
+test("中央連不上、拒絕或沒權限時停下來說明，不自動導向", () => {
+  for (const search of ["?central=down", "?central=denied"]) {
     const gate = decideAdminGate(401, { centralLogin: true }, search);
     assert.equal(gate.view, "stuck", search);
     assert.ok(gate.view === "stuck" && gate.message && gate.canUseLegacy);
@@ -73,6 +73,32 @@ test("員工登入後清掉舊密碼，之後不再帶 x-admin-password；舊登
   assert.equal(adminPassword(), "");
   rememberAdminPassword("synthetic", 0);
   assert.equal(adminPassword(), "synthetic");
+});
+
+test("確認已過期後停止定時查詢，重新登入後恢復", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let status = 200;
+  let calls = 0;
+  const watcher = watchStaffSession(async () => { calls += 1; return status; }, 1000);
+  const tick = async () => { t.mock.timers.tick(1000); await new Promise((resolve) => setImmediate(resolve)); };
+  await tick();
+  status = 0;
+  await tick();
+  await tick();
+  assert.equal(calls, 3, "連線失敗不算過期");
+  status = 401;
+  await tick();
+  await tick();
+  await tick();
+  assert.equal(calls, 4, "過期後不再定時查詢");
+  status = 200;
+  await watcher.check();
+  await tick();
+  assert.equal(calls, 6, "重新登入後恢復");
+  watcher.stop();
+  await watcher.check();
+  await tick();
+  assert.equal(calls, 7, "停用後不再啟動計時");
 });
 
 test("舊密碼只有 adminAuth.ts 直接讀寫瀏覽器儲存", async () => {

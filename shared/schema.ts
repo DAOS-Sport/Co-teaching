@@ -529,9 +529,3 @@ export type OperationAudit = typeof operationAudit.$inferSelect;
 export type AppLog = typeof appLog.$inferSelect;
 export type RagicSyncRun = typeof ragicSyncRuns.$inferSelect;
 export type RagicSyncItem = typeof ragicSyncItems.$inferSelect;
-
-// 中央登入的角色對系統權限表；建表 SQL 在 migrations/manual/20261222_staff_roles.sql。
-export const staffRoles = pgTable("staff_roles", {
-  roleCode: text("role_code").primaryKey(),
-  canAccessAdmin: boolean("can_access_admin").notNull().default(false),
-});

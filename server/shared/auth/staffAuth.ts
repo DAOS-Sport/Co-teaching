@@ -78,18 +78,11 @@ function connect(
       cookieSecret: env.DAOS_AUTH_COOKIE_SECRET!,
       baseUrl: env.DAOS_AUTH_BASE_URL!,
       directReturn: false,
-      // 沒有權限或查不到權限表就不發 cookie：回應一送出，元件就不會再簽發。
+      // 沒有權限就不發 cookie：回應一送出，元件就不會再簽發。
       afterLogin: async (identity, _req, res) => {
-        let reason: string;
-        try {
-          if (await lookup(identity.roles)) return;
-          reason = "denied";
-        } catch (error) {
-          console.error("[staffAuth] 查詢權限表失敗：", error instanceof Error ? error.message : "未知錯誤");
-          reason = "permissions";
-        }
+        if (lookup(identity.roles)) return;
         res.append("Set-Cookie", `${STAFF_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
-        res.redirect(303, `${ADMIN_PAGE}?central=${reason}`);
+        res.redirect(303, `${ADMIN_PAGE}?central=denied`);
       },
       ...clientOptions,
     });
