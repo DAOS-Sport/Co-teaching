@@ -77,6 +77,8 @@ export const env = {
   ),
   // Admin password — resolved eagerly above so prod throws at boot
   adminPassword: ADMIN_PASSWORD,
+  // 排課確認權杖的 HMAC 金鑰；沒設時暫時沿用管理密碼。
+  scheduleConfirmSecret: process.env.SCHEDULE_CONFIRM_SECRET || ADMIN_PASSWORD,
   // Weekly push (Task #23)
   healthchecksWeeklyPushUrl: process.env.HEALTHCHECKS_WEEKLY_PUSH_URL || null,
   healthchecksWeeklyPushEnabled: !["0", "false", "off", "no"].includes(
