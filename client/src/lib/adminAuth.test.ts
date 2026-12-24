@@ -18,42 +18,54 @@ Object.assign(globalThis, { sessionStorage: fakeStorage(), localStorage: fakeSto
 
 const staff = { employeeCode: "9000001", name: "測試甲" };
 
-test("中央未啟用或查不到狀態時走舊登入", () => {
-  assert.equal(decideAdminGate(200, { centralLogin: false }, "").view, "legacy");
-  assert.equal(decideAdminGate(0, null, "").view, "legacy");
+const open = { centralLogin: true, legacyLogin: true };
+const closed = { centralLogin: true, legacyLogin: false };
+
+test("舊登入可用且中央未啟用時走舊登入", () => {
+  assert.deepEqual(decideAdminGate(200, { centralLogin: false, legacyLogin: true }, "?legacy=1"), { view: "legacy", googleLogin: false });
 });
 
-test("啟用時：已登入放行、未登入導向、?legacy=1 顯示舊密碼", () => {
-  assert.deepEqual(decideAdminGate(200, { centralLogin: true, staff }, ""), { view: "staff", staff });
-  assert.equal(decideAdminGate(401, { centralLogin: true }, "").view, "redirect");
-  assert.equal(decideAdminGate(401, { centralLogin: true }, "?legacy=1").view, "legacy");
+test("舊登入可用時：已登入放行、未登入導向、?legacy=1 顯示舊密碼", () => {
+  assert.deepEqual(decideAdminGate(200, { ...open, staff }, ""), { view: "staff", staff });
+  assert.equal(decideAdminGate(401, open, "").view, "redirect");
+  assert.deepEqual(decideAdminGate(401, open, "?legacy=1"), { view: "legacy", googleLogin: true });
 });
 
-test("這個分頁已用舊密碼登入時，不強制導向中央（舊登入不中斷）", () => {
-  assert.equal(decideAdminGate(401, { centralLogin: true }, "", true).view, "legacy");
-  assert.equal(decideAdminGate(200, { centralLogin: true, staff }, "", true).view, "staff");
-  assert.equal(decideAdminGate(403, { centralLogin: true }, "", true).view, "stuck");
+test("這個分頁已用舊密碼登入時，不強制導向中央（舊登入可用時不中斷）", () => {
+  assert.deepEqual(decideAdminGate(401, open, "", true), { view: "legacy", googleLogin: true });
+  assert.equal(decideAdminGate(200, { ...open, staff }, "", true).view, "staff");
+  assert.equal(decideAdminGate(403, open, "", true).view, "stuck");
+});
+
+test("舊登入不可用時：?legacy=1 與殘留舊密碼都當成沒登入", () => {
+  assert.equal(decideAdminGate(401, closed, "?legacy=1").view, "redirect");
+  assert.equal(decideAdminGate(401, closed, "", true).view, "redirect");
 });
 
 test("中央連不上、拒絕或沒權限時停下來說明，不自動導向", () => {
-  for (const search of ["?central=down", "?central=denied"]) {
-    const gate = decideAdminGate(401, { centralLogin: true }, search);
-    assert.equal(gate.view, "stuck", search);
-    assert.ok(gate.view === "stuck" && gate.message && gate.canUseLegacy);
-    // 沒權限的帳號再按一次登入也一樣，要先登出換帳號
-    assert.equal(gate.view === "stuck" && gate.switchAccount, search === "?central=denied");
+  for (const [body, legacy] of [[open, true], [closed, false]] as const) {
+    for (const search of ["?central=down", "?central=denied"]) {
+      const gate = decideAdminGate(401, body, search);
+      assert.ok(gate.view === "stuck" && gate.message, search);
+      assert.equal(gate.canUseLegacy, legacy);
+      assert.equal(gate.message.includes("舊登入"), legacy);
+      // 沒權限的帳號再按一次登入也一樣，要先登出換帳號
+      assert.equal(gate.switchAccount, search === "?central=denied");
+    }
   }
   // 已持有中央 cookie 時舊密碼不會被接受，只給重試與換帳號
   for (const status of [403, 503]) {
-    const gate = decideAdminGate(status, { centralLogin: true, message: "沒有此系統權限" }, "");
+    const gate = decideAdminGate(status, { ...open, message: "沒有此系統權限" }, "");
     assert.deepEqual(gate, { view: "stuck", message: "沒有此系統權限", canUseLegacy: false, switchAccount: status === 403 });
   }
 });
 
-test("舊密碼頁只在中央登入啟用時提供 Google 登入", () => {
-  assert.deepEqual(decideAdminGate(401, { centralLogin: true }, "?legacy=1"), { view: "legacy", googleLogin: true });
-  assert.deepEqual(decideAdminGate(401, { centralLogin: true }, "", true), { view: "legacy", googleLogin: true });
-  assert.deepEqual(decideAdminGate(200, { centralLogin: false }, "?legacy=1"), { view: "legacy", googleLogin: false });
+test("查不到狀態或正式站未設定中央：不給舊表單，停在有 Google 登入按鈕的畫面", () => {
+  for (const [status, body] of [[0, null], [500, null], [503, { centralLogin: false, legacyLogin: false, message: "登入服務尚未設定" }]] as const) {
+    const gate = decideAdminGate(status, body, "?legacy=1", true);
+    assert.ok(gate.view === "stuck" && gate.message, String(status));
+    assert.deepEqual([gate.canUseLegacy, gate.switchAccount], [false, false]);
+  }
 });
 
 test("返回網址去掉 legacy、central 參數，且只能是本站路徑", () => {
