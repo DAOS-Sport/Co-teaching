@@ -7,7 +7,8 @@ import { isSameSiteRequest } from "./originCheck";
  * 正式站只有中央停機時設 DAOS_AUTH_BREAK_GLASS=1 才開。
  */
 export function legacyLoginAllowed(): boolean {
-  return process.env.DAOS_AUTH_BREAK_GLASS === "1" || process.env.NODE_ENV !== "production";
+  const production = process.env.NODE_ENV === "production" || process.env.REPLIT_DEPLOYMENT === "1";
+  return process.env.DAOS_AUTH_BREAK_GLASS === "1" || !production;
 }
 
 export const STAFF_LOGIN_UNCONFIGURED = "登入服務尚未設定";

@@ -455,6 +455,17 @@ const assertPublicOpen = async (app: Awaited<ReturnType<typeof startApp>>) => {
   for (const path of PUBLIC_ROUTES) assert.equal((await app.request(path)).status, 200, path);
 };
 
+test("正式部署漏設 NODE_ENV：舊密碼一樣不能用", async (t) => {
+  const app = await startApp(t);
+  production(t);
+  delete process.env.NODE_ENV;
+  const before = process.env.REPLIT_DEPLOYMENT;
+  process.env.REPLIT_DEPLOYMENT = "1";
+  t.after(() => { if (before === undefined) delete process.env.REPLIT_DEPLOYMENT; else process.env.REPLIT_DEPLOYMENT = before; });
+  assert.equal((await app.request("/api/admin/verify-password", "POST", {}, PASSWORD)).status, 404);
+  assert.equal((await app.writeRules(PASSWORD)).status, 401);
+});
+
 test("正式站：舊密碼登入路由 404，舊密碼不論放哪裡都是 401，員工登入與公開頁不受影響", async (t) => {
   const app = await startApp(t);
   production(t);
