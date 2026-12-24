@@ -515,7 +515,7 @@ function ReferenceSection({ flags }: { flags: Record<string, boolean> }) {
           ))}
         </div>
         <div className="grid gap-3 text-muted-foreground sm:grid-cols-2">
-          <p><b className="text-foreground">管理員（admin）</b>：員工以公司 Google 帳號登入（瀏覽器 cookie）；舊登入仍在 Header 帶 <code className="rounded bg-muted px-1">x-admin-password</code>。</p>
+          <p><b className="text-foreground">管理員（admin）</b>：員工以公司 Google 帳號登入（瀏覽器 cookie）；舊密碼只在開發環境或緊急入口開啟時可用，Header 帶 <code className="rounded bg-muted px-1">x-admin-password</code>。</p>
           <p><b className="text-foreground">教練前台（coach-token）</b>：LINE 登入後核發 30 天 token，請求帶 <code className="rounded bg-muted px-1">x-coach-token</code>。</p>
           <p><b className="text-foreground">公開（none）</b>：無需認證，僅用於唯讀展示。</p>
           <p><b className="text-foreground">Replit Auth</b>：僅 <code className="rounded bg-muted px-1">/api/auth/user</code> 使用。</p>
@@ -573,7 +573,7 @@ export default function ItGovernancePage() {
         {data && <ServiceChips services={services} />}
 
         {isLoading && <p className="py-10 text-center text-sm text-muted-foreground">載入中…</p>}
-        {isError && <p className="py-10 text-center text-sm text-destructive">載入失敗，請確認管理員密碼是否正確</p>}
+        {isError && <p className="py-10 text-center text-sm text-destructive">載入失敗，請確認登入狀態</p>}
 
         {/* Activity + log: side by side, each scrolls on its own */}
         <div className="flex min-h-[360px] shrink-0 flex-col gap-5 lg:h-[52vh] lg:flex-row">

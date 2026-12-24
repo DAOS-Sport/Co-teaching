@@ -21,10 +21,10 @@ import {
 
 import { db } from "../db";
 import { env } from "../config/env";
-import { verifyAdminPassword } from "../shared/auth/adminPassword";
+import { reportBreakGlassLogin, verifyAdminPassword } from "../shared/auth/adminPassword";
 import { adminActor, recordAudit, requestIdOf } from "../shared/audit";
 import { currentDb, inTransaction } from "../shared/dbContext";
-import { staffGate, type StaffGate } from "../shared/auth/staffGate";
+import { legacyLoginAllowed, STAFF_LOGIN_UNCONFIGURED, staffAuthSettings, staffGate, type StaffGate } from "../shared/auth/staffGate";
 import {
   mcpOauthClients,
   mcpOauthCodes,
@@ -134,13 +134,14 @@ export class SchedulingOAuthProvider implements OAuthServerProvider {
 
     // Only accept the password from a POST body. Never allow approval from a
     // query parameter, where credentials can leak into browser/server logs.
-    // 登入中且有權限的員工不用密碼；沒有員工身分時照舊用管理密碼。
+    // 登入中且有權限的員工不用密碼；舊登入可用時，沒有員工身分可改用管理密碼。
     const gate = await staffGate(req);
     const approved = gate.kind === "admin" || (gate.kind === "legacy" && verifyAdminPassword(req));
     if (req.method !== "POST" || !approved) {
       renderAuthorizationPage(res, client, params.redirectUri, gate, req.method === "POST");
       return;
     }
+    if (gate.kind === "legacy") await reportBreakGlassLogin(req, "協同課 MCP 授權使用舊密碼");
 
     const code = opaqueToken();
     await inTransaction(async () => {
@@ -358,7 +359,7 @@ function renderAuthorizationPage(
 ): void {
   const req = res.req as Request;
   const body = req.method === "POST" ? req.body : req.query;
-  const hiddenFields = [
+  const params = [
     "client_id",
     "redirect_uri",
     "response_type",
@@ -367,12 +368,12 @@ function renderAuthorizationPage(
     "scope",
     "state",
     "resource",
-  ]
-    .map((name) => {
-      const raw = body[name];
-      const value = typeof raw === "string" ? raw : "";
-      return value ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">` : "";
-    })
+  ].flatMap((name): [string, string][] => {
+    const raw = body[name];
+    return typeof raw === "string" && raw ? [[name, raw]] : [];
+  });
+  const hiddenFields = params
+    .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`)
     .join("\n");
   const clientName = client.client_name || "Grok MCP Connector";
   const redirectHost = safeHostname(redirectUri);
@@ -389,9 +390,27 @@ function renderAuthorizationPage(
   ])).join(" ");
 
   const staffName = gate.kind === "admin" ? `${req.staff!.employeeCode} ${req.staff!.name}` : null;
-  const error = gate.kind === "rejected" ? gate.message : rejected ? "管理員密碼不正確，請再試一次。" : null;
+  const central = staffAuthSettings(req);
+  const legacy = legacyLoginAllowed();
+  const unconfigured = !central && !legacy;
+  const error = unconfigured ? STAFF_LOGIN_UNCONFIGURED
+    : gate.kind === "rejected" ? gate.message
+    : !rejected ? null
+    : legacy ? "管理員密碼不正確，請再試一次。" : "請先使用 Google 登入，再確認授權。";
+  // 登入後回到同一個授權請求。
+  const returnTo = `/authorize?${new URLSearchParams(params)}`;
+  const googleLogin = central && !staffName
+    ? `<p><a class="google" href="${escapeHtml(`/__auth/login?return_to=${encodeURIComponent(returnTo)}`)}">使用 Google 登入</a></p>`
+    : "";
+  const approval = staffName ? `<p>授權人：${escapeHtml(staffName)}</p>` : `<label for="password">排班系統管理員密碼</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>`;
+  const form = staffName || legacy
+    ? `<form method="post" action="${escapeHtml(authorizationUrl.href)}">${hiddenFields}
+${approval}
+<button type="submit">確認並授權</button></form>`
+    : "";
 
-  res.status(rejected ? 401 : gate.kind === "rejected" ? gate.status : 200);
+  res.status(unconfigured ? 503 : rejected ? 401 : gate.kind === "rejected" ? gate.status : 200);
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   // Cursor and other MCP clients may render this page in a sandboxed webview
   // with an opaque origin. In that context `form-action 'self'` does not match
@@ -410,15 +429,14 @@ main{max-width:480px;margin:8vh auto;background:white;border-radius:16px;padding
 h1{font-size:24px;margin-top:0}p{line-height:1.55}.meta{color:#526071;font-size:14px;background:#f4f6f8;padding:12px;border-radius:8px}
 label{display:block;font-weight:650;margin:20px 0 8px}input[type=password]{box-sizing:border-box;width:100%;padding:12px;border:1px solid #bac3cf;border-radius:8px;font-size:16px}
 button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;background:#155eef;color:white;font-size:16px;font-weight:700;cursor:pointer}
+a.google{display:block;text-align:center;padding:12px;border-radius:8px;border:1px solid #155eef;color:#155eef;font-weight:700;text-decoration:none}
 .error{color:#b42318;background:#fef3f2;padding:10px;border-radius:8px}</style></head>
 <body><main><h1>授權 Grok 使用排班工具</h1>
 <p>此連線可查詢、新增、修改及刪除課程。請確認要求來自你正在設定的 Grok Connector。</p>
 <p class="meta">Client：${escapeHtml(clientName)}<br>回呼位置：${escapeHtml(redirectHost)}</p>
 ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
-<form method="post" action="${escapeHtml(authorizationUrl.href)}">${hiddenFields}
-${staffName ? `<p>授權人：${escapeHtml(staffName)}</p>` : `<label for="password">排班系統管理員密碼</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>`}
-<button type="submit">確認並授權</button></form></main></body></html>`);
+${googleLogin}
+${form}</main></body></html>`);
 }
 
 function safeHostname(value?: string): string {

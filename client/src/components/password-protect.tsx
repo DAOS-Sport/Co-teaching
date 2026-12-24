@@ -6,8 +6,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { CentralStuck, GoogleLoginButton, SessionExpiredBar, StaffContext } from "@/components/staff-session";
 import {
-  adminReturnUrl, clearCentralAttempt, decideAdminGate, fetchAdminSession, forgetAdminPassword, LOOP_MESSAGE,
-  rememberAdminPassword, restoreAdminPassword, startCentralLogin, type AdminGate,
+  adminReturnUrl, clearCentralAttempt, decideAdminGate, fetchAdminSession, forgetAdminPassword,
+  legacyLoginAvailable, loopMessage, rememberAdminPassword, restoreAdminPassword, startCentralLogin, type AdminGate,
 } from "@/lib/adminAuth";
 
 interface PasswordProtectProps {
@@ -25,9 +25,12 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
 
   useEffect(() => {
     void fetchAdminSession().then(({ status, body }) => {
+      const legacyLogin = legacyLoginAvailable(body);
+      // 舊登入停用後，把瀏覽器裡留著的舊密碼清掉。
+      if ((body as { legacyLogin?: unknown } | null)?.legacyLogin === false) forgetAdminPassword();
       const next = decideAdminGate(status, body, window.location.search, restoreAdminPassword() !== null);
       if (next.view === "redirect") {
-        setGate(startCentralLogin(window.location) ? next : { view: "stuck", message: LOOP_MESSAGE, canUseLegacy: true, switchAccount: false });
+        setGate(startCentralLogin(window.location) ? next : { view: "stuck", message: loopMessage(legacyLogin), canUseLegacy: legacyLogin, switchAccount: false });
         return;
       }
       if (next.view === "staff") {

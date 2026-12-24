@@ -9,7 +9,7 @@ import {
   type DaosAuthOptions,
 } from "../../../vendor/daos-auth-client/daos-auth-client.mjs";
 import { isCentralAuthUp } from "../../adapters/services/centralAuth";
-import { staffAuthSettings, staffGate, type StaffAuthSettings } from "./staffGate";
+import { legacyLoginAllowed, STAFF_LOGIN_UNCONFIGURED, staffAuthSettings, staffGate, type StaffAuthSettings } from "./staffGate";
 import { canAccessAdmin } from "./staffPermissions";
 
 const ADMIN_PAGE = "/mgt-x9k7p2/class-edit";
@@ -46,12 +46,16 @@ const returnToAdminOnFailure: RequestHandler = (_req, res, next) => {
 /** 前端用來判斷要自動導向中央，還是顯示舊密碼。 */
 const adminSession: RequestHandler = async (req, res) => {
   const centralLogin = !!staffAuthSettings(req);
-  if (!centralLogin) return res.json({ centralLogin });
+  const legacyLogin = legacyLoginAllowed();
+  const state = { centralLogin, legacyLogin };
+  if (!centralLogin) {
+    return legacyLogin ? res.json(state) : res.status(503).json({ ...state, message: STAFF_LOGIN_UNCONFIGURED });
+  }
   const gate = await staffGate(req);
-  if (gate.kind === "legacy") return res.status(401).json({ centralLogin, message: "尚未登入" });
-  if (gate.kind === "rejected") return res.status(gate.status).json({ centralLogin, message: gate.message });
+  if (gate.kind === "legacy") return res.status(401).json({ ...state, message: "尚未登入" });
+  if (gate.kind === "rejected") return res.status(gate.status).json({ ...state, message: gate.message });
   const { employeeCode, name } = req.staff!;
-  res.json({ centralLogin, staff: { employeeCode, name } });
+  res.json({ ...state, staff: { employeeCode, name } });
 };
 
 function connect(
@@ -70,7 +74,11 @@ function connect(
   let auth: DaosAuth;
   let settings: StaffAuthSettings;
   try {
-    settings = { siteOrigin: new URL(env.DAOS_AUTH_BASE_URL!).origin, canAccessAdmin: lookup };
+    settings = {
+      siteOrigin: new URL(env.DAOS_AUTH_BASE_URL!).origin,
+      canAccessAdmin: lookup,
+      reportBreakGlass: (note) => auth.reportBreakGlass(note),
+    };
     auth = createDaosAuth({
       issuer: env.DAOS_AUTH_ISSUER!,
       clientId: env.DAOS_AUTH_CLIENT_ID || "co-teaching",

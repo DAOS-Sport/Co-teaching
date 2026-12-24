@@ -25,7 +25,7 @@ async function listen(t: TestContext, server: http.Server): Promise<string> {
 /** 本機假中央：discovery、JWKS、token、撤銷清單。 */
 async function startCentral(t: TestContext) {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const state = { code: "9000001", name: "測試甲", roles: ["行政櫃台"], sid: "sid-1", revokedSids: [] as string[], polls: 0 };
+  const state = { code: "9000001", name: "測試甲", roles: ["行政櫃台"], sid: "sid-1", revokedSids: [] as string[], polls: 0, events: [] as string[] };
   let issuer = "";
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const server = http.createServer((req, res) => {
@@ -40,7 +40,12 @@ async function startCentral(t: TestContext) {
       return json({ access_token: "fake-access-token", token_type: "Bearer", expires_in: 600, id_token: `${input}.${signature}` });
     }
     if (path === "/api/revocations") { state.polls += 1; return json({ cursor: state.polls, sessions: state.revokedSids, employees: [], full: true }); }
-    if (path === "/api/events") return json({ ok: true });
+    if (path === "/api/events") {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => { state.events.push(Buffer.concat(chunks).toString("utf8")); json({ ok: true }); });
+      return;
+    }
     res.writeHead(404); res.end();
   });
   issuer = await listen(t, server);
@@ -82,6 +87,15 @@ async function startApp(t: TestContext, env: Env = fullEnv) {
     getCoachUserById: async () => coach,
     getCoachAvailabilityForCoach: async () => [],
     upsertCoachAvailability: async () => {},
+    getUniqueCoaches: async () => [],
+    getCoachSchedules: async () => [],
+    getSchedulesByDateRange: async () => [],
+    getSchedulesByDate: async () => [],
+    getVacantSchedules: async () => [],
+    getConflicts: async () => [],
+    getVenues: async () => [],
+    getAllVenueInfos: async () => [],
+    getTimeSlots: async () => [],
   });
   Object.assign(db, { insert });
   const redirectUris = ["http://127.0.0.1:9/cb"];
@@ -163,7 +177,7 @@ test("員工登入後可進後台，不必帶密碼，操作紀錄記員工編�
   const callback = await app.centralLogin();
   assert.deepEqual([callback.status, callback.location], [303, PAGE]);
   const session = await app.request("/api/admin/session");
-  assert.deepEqual(session.body, { centralLogin: true, staff: { employeeCode: "9000001", name: "測試甲" } });
+  assert.deepEqual(session.body, { centralLogin: true, legacyLogin: true, staff: { employeeCode: "9000001", name: "測試甲" } });
   assert.equal((await app.writeRules()).status, 200);
   Object.assign(app.central.state, { code: "9000002", name: "測試乙", sid: "sid-2" });
   await app.centralLogin();
@@ -368,7 +382,7 @@ test("登入逾時回後台頁重來，中央拒絕時帶無權限原因", async
 test("環境變數全沒設：不掛、不出聲，舊登入行為不變", async (t) => {
   const error = t.mock.method(console, "error", () => {});
   const app = await startApp(t, () => ({}));
-  assert.deepEqual((await app.request("/api/admin/session")).body, { centralLogin: false });
+  assert.deepEqual((await app.request("/api/admin/session")).body, { centralLogin: false, legacyLogin: true });
   assert.equal((await app.request("/__auth/login")).status, 404);
   app.jar.set("daos_auth", "leftover");
   assert.equal((await app.writeRules(PASSWORD)).status, 200);
@@ -382,7 +396,7 @@ test("只設一部分或建立失敗：停用、日誌只列名稱，伺服器�
   const partial = await startApp(t, (issuer) => ({ DAOS_AUTH_ISSUER: issuer, DAOS_AUTH_COOKIE_SECRET: COOKIE_SECRET }));
   const broken = await startApp(t, (issuer, base) => ({ ...fullEnv(issuer, base), DAOS_AUTH_COOKIE_SECRET: "too-short" }));
   for (const app of [partial, broken]) {
-    assert.deepEqual((await app.request("/api/admin/session")).body, { centralLogin: false });
+    assert.deepEqual((await app.request("/api/admin/session")).body, { centralLogin: false, legacyLogin: true });
     assert.equal((await app.writeRules(PASSWORD)).status, 200);
   }
   const output = error.mock.calls.flatMap((call) => call.arguments).join(" ");
@@ -406,4 +420,125 @@ test("確認權杖改用 SCHEDULE_CONFIRM_SECRET，不再用管理密碼當金�
     assert.match(source, /env\.scheduleConfirmSecret/);
     assert.doesNotMatch(source, /env\.adminPassword/);
   }
+});
+
+/** 模擬正式站；breakGlass 是中央停機時的緊急入口。模組載入完才改，兩個變數都在呼叫時讀。 */
+function production(t: TestContext, breakGlass = false) {
+  const before = { NODE_ENV: process.env.NODE_ENV, DAOS_AUTH_BREAK_GLASS: process.env.DAOS_AUTH_BREAK_GLASS };
+  process.env.NODE_ENV = "production";
+  if (breakGlass) process.env.DAOS_AUTH_BREAK_GLASS = "1"; else delete process.env.DAOS_AUTH_BREAK_GLASS;
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+}
+
+/** 教練與公開頁實際呼叫的路由。 */
+const PUBLIC_ROUTES = [
+  "/api/coaches",
+  "/api/coach-schedules?coachName=x&startDate=2026-12-21&endDate=2026-12-27",
+  "/api/venues",
+  "/api/venue-infos",
+  "/api/time-slots",
+  "/api/schedules?startDate=2026-12-21&endDate=2026-12-27",
+  "/api/schedules/2026-12-21",
+  "/api/schedules/vacant?venueId=1&startDate=2026-12-21&endDate=2026-12-27",
+  "/api/conflicts/2026-12-21",
+  "/api/settings/coach-rules",
+  "/api/coach-portal/my-schedule?coachName=x&startDate=2026-12-21&endDate=2026-12-27",
+  "/api/auth/line/status",
+  "/api/deployment-test",
+];
+
+const assertPublicOpen = async (app: Awaited<ReturnType<typeof startApp>>) => {
+  for (const path of PUBLIC_ROUTES) assert.equal((await app.request(path)).status, 200, path);
+};
+
+test("正式站：舊密碼登入路由 404，舊密碼不論放哪裡都是 401，員工登入與公開頁不受影響", async (t) => {
+  const app = await startApp(t);
+  production(t);
+  for (const path of ["/api/admin/verify-password", "/api/admin/verify-password?password=synthetic-staff-admin"]) {
+    assert.equal((await app.request(path, "POST", {}, PASSWORD)).status, 404, path);
+  }
+  const header = await app.writeRules(PASSWORD);
+  assert.deepEqual([header.status, header.body], [401, { message: "尚未登入" }]);
+  assert.equal((await app.request("/api/admin/coach-users?password=synthetic-staff-admin")).status, 401);
+  assert.equal((await app.request("/api/admin/settings/coach-rules", "PUT", { content: "x", password: "synthetic-staff-admin" })).status, 401);
+  assert.equal((await app.request("/api/coach-portal/me/synthetic-coach", "GET", undefined, PASSWORD)).status, 403);
+  assert.equal((await app.request("/test/teacher-portal", "GET", undefined, PASSWORD)).status, 503);
+  assert.deepEqual((await app.request("/api/admin/session")).body, { centralLogin: true, legacyLogin: false, message: "尚未登入" });
+  assert.equal(app.audits.length, 0);
+  await assertPublicOpen(app);
+  await app.centralLogin();
+  assert.equal((await app.writeRules(app.same)).status, 200);
+  assert.equal(app.central.state.events.filter((event) => event.includes("break_glass")).length, 0);
+});
+
+test("正式站中央沒掛上：後台回 503，不上鎖與退回舊密碼都不行，公開頁照常", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const app = await startApp(t, () => ({}));
+  production(t);
+  const unconfigured = { message: "登入服務尚未設定" };
+  for (const headers of [{}, PASSWORD]) {
+    const reply = await app.writeRules(headers as Record<string, string>);
+    assert.deepEqual([reply.status, reply.body], [503, unconfigured]);
+  }
+  assert.equal((await app.request("/api/admin/coach-users?password=synthetic-staff-admin")).status, 503);
+  assert.equal((await app.request("/api/admin/verify-password", "POST", {}, PASSWORD)).status, 404);
+  const session = await app.request("/api/admin/session");
+  assert.deepEqual([session.status, session.body], [503, { centralLogin: false, legacyLogin: false, ...unconfigured }]);
+  const query = authorizeQuery(app.redirectUris[0]);
+  const page = await app.request(`/authorize?${query}`);
+  assert.equal(page.status, 503);
+  assert.match(page.body, /登入服務尚未設定/);
+  assert.doesNotMatch(page.body, /name="password"|<button/);
+  assert.equal((await app.request("/authorize", "POST", `${query}&password=synthetic-staff-admin`)).status, 503);
+  assert.equal(app.oauthCodes.length, 0);
+  assert.equal(app.audits.length, 0);
+  await assertPublicOpen(app);
+});
+
+test("正式站 MCP 授權頁：只有 Google 登入，登入後回到原授權頁再核准", async (t) => {
+  const app = await startApp(t);
+  production(t);
+  const query = `${authorizeQuery(app.redirectUris[0])}&state=${"s".repeat(43)}&scope=scheduling%3Amanage`;
+  const anonymous = await app.request(`/authorize?${query}`);
+  assert.doesNotMatch(anonymous.body, /name="password"|<button/);
+  const href = /href="(\/__auth\/login\?return_to=[^"]+)"[^>]*>使用 Google 登入</.exec(anonymous.body)?.[1];
+  assert.ok(href, "授權頁要有 Google 登入連結");
+  assert.equal((await app.request("/authorize", "POST", `${query}&password=synthetic-staff-admin`)).status, 401);
+  assert.equal(app.oauthCodes.length, 0);
+  const start = await app.request(href);
+  const state = new URL(start.location!).searchParams.get("state");
+  const back = await app.request(`/__auth/callback?code=fake-code&state=${state}`);
+  assert.equal(back.status, 303);
+  const returned = new URL(back.location!, app.base);
+  assert.equal(returned.pathname, "/authorize");
+  assert.deepEqual(Object.fromEntries(returned.searchParams), Object.fromEntries(new URLSearchParams(query)));
+  const page = await app.request(back.location!);
+  assert.match(page.body, /9000001 測試甲/);
+  assert.equal((await app.request("/authorize", "POST", query, app.same)).status, 302);
+  assert.equal(app.oauthCodes.length, 1);
+});
+
+test("緊急入口開著：正式站舊密碼可用，登入時回報中央", async (t) => {
+  const app = await startApp(t);
+  production(t, true);
+  assert.equal((await app.request("/api/admin/session")).body.legacyLogin, true);
+  assert.equal((await app.request("/api/admin/verify-password", "POST", {}, { "x-admin-password": "wrong" })).status, 401);
+  assert.equal(app.central.state.events.filter((event) => event.includes("break_glass")).length, 0);
+  assert.equal((await app.request("/api/admin/verify-password", "POST", {}, PASSWORD)).status, 200);
+  assert.equal((await app.writeRules(PASSWORD)).status, 200);
+  assert.equal((await app.request("/authorize", "POST", `${authorizeQuery(app.redirectUris[0])}&password=synthetic-staff-admin`)).status, 302);
+  assert.equal(app.central.state.events.filter((event) => event.includes("break_glass")).length, 2);
+});
+
+test("緊急入口開著且中央停機：舊密碼照樣可用", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const app = await startApp(t);
+  production(t, true);
+  await app.central.stop();
+  assert.equal((await app.request("/api/admin/verify-password", "POST", {}, PASSWORD)).status, 200);
+  assert.equal((await app.writeRules(PASSWORD)).status, 200);
 });

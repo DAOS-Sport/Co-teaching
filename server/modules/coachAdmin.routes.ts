@@ -2,7 +2,8 @@ import type { Express, Request } from "express";
 import type { CoachUser } from "@shared/schema";
 import type { AuditAction } from "@shared/auditActions";
 import { storage } from "../storage";
-import { requireAdminPassword } from "../shared/auth/adminPassword";
+import { reportBreakGlassLogin, requireAdminPassword } from "../shared/auth/adminPassword";
+import { legacyLoginAllowed } from "../shared/auth/staffGate";
 import { inScheduleTransaction as inTransaction } from "../infrastructure/scheduling/transaction";
 import { adminActor, coachFields, recordAudit, requestIdOf } from "../shared/audit";
 
@@ -35,7 +36,12 @@ async function auditedCoachWrite(
 export function registerCoachAdminRoutes(app: Express): void {
   // Used by the client password screen to validate the typed password
   // against the server-side ADMIN_PASSWORD without leaking the literal.
-  app.post("/api/admin/verify-password", requireAdminPassword, (_req, res) => {
+  // 舊登入不可用時這個路由不存在，也不比對密碼。
+  app.post("/api/admin/verify-password", (_req, res, next) => {
+    if (!legacyLoginAllowed()) return void res.status(404).json({ message: "Not Found" });
+    next();
+  }, requireAdminPassword, async (req, res) => {
+    await reportBreakGlassLogin(req, "協同課後台舊密碼登入");
     res.json({ ok: true });
   });
 

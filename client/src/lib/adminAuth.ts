@@ -61,24 +61,32 @@ export type AdminGate =
   | { view: "stuck"; message: string; canUseLegacy: boolean; switchAccount: boolean };
 
 const CENTRAL_MESSAGES: Record<string, string> = {
-  down: "目前連不上登入中心。請稍後再使用 Google 登入，或改用舊登入。",
-  denied: "這個帳號沒有此系統權限。請換帳號登入，或改用舊登入。",
+  down: "目前連不上登入中心。請稍後再使用 Google 登入",
+  denied: "這個帳號沒有此系統權限。請換帳號登入",
 };
-export const LOOP_MESSAGE = "登入沒有完成。請使用 Google 登入，或改用舊登入。";
+const withLegacyHint = (message: string, legacy: boolean) => `${message}${legacy ? "，或改用舊登入" : ""}。`;
+export const loopMessage = (legacy: boolean) => withLegacyHint("登入沒有完成。請使用 Google 登入", legacy);
+
+/** 只有狀態接口明確回報可用，才提供舊登入。 */
+export const legacyLoginAvailable = (body: unknown) => (body as { legacyLogin?: unknown } | null)?.legacyLogin === true;
 
 /** 依 GET /api/admin/session 的結果決定後台頁要顯示什麼。 */
 export function decideAdminGate(status: number, body: unknown, search: string, hasLegacyPassword = false): AdminGate {
   const session = (body ?? {}) as { centralLogin?: boolean; staff?: Staff; message?: string };
-  if (!session.centralLogin) return { view: "legacy", googleLogin: false };
+  const legacy = legacyLoginAvailable(body);
+  if (!session.centralLogin) {
+    if (legacy) return { view: "legacy", googleLogin: false };
+    return { view: "stuck", message: session.message || "目前無法確認登入狀態。", canUseLegacy: false, switchAccount: false };
+  }
   if (status === 200 && session.staff) return { view: "staff", staff: session.staff };
   if (status !== 401) return { view: "stuck", message: session.message || "中央登入暫時無法使用。", canUseLegacy: false, switchAccount: status === 403 };
   const query = new URLSearchParams(search);
-  if (query.get("legacy") === "1") return { view: "legacy", googleLogin: true };
+  if (legacy && query.get("legacy") === "1") return { view: "legacy", googleLogin: true };
   const central = query.get("central") ?? "";
   const message = CENTRAL_MESSAGES[central];
-  if (message) return { view: "stuck", message, canUseLegacy: true, switchAccount: central === "denied" };
+  if (message) return { view: "stuck", message: withLegacyHint(message, legacy), canUseLegacy: legacy, switchAccount: central === "denied" };
   // 已經用舊密碼登入的分頁照舊使用；員工登入時舊密碼會被清掉，不會走到這裡。
-  return hasLegacyPassword ? { view: "legacy", googleLogin: true } : { view: "redirect" };
+  return legacy && hasLegacyPassword ? { view: "legacy", googleLogin: true } : { view: "redirect" };
 }
 
 type PageLocation = Pick<Location, "pathname" | "search" | "hash">;

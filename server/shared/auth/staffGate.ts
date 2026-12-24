@@ -2,10 +2,21 @@ import type { Request } from "express";
 import { parseCookies, STAFF_COOKIE_NAME } from "../../../vendor/daos-auth-client/daos-auth-client.mjs";
 import { isSameSiteRequest } from "./originCheck";
 
-/** 中央登入啟用時放在 app.locals.staffAuth；沒有就是只用舊登入。 */
+/**
+ * 舊登入（管理密碼）能不能用，全站只看這裡。
+ * 正式站只有中央停機時設 DAOS_AUTH_BREAK_GLASS=1 才開。
+ */
+export function legacyLoginAllowed(): boolean {
+  return process.env.DAOS_AUTH_BREAK_GLASS === "1" || process.env.NODE_ENV !== "production";
+}
+
+export const STAFF_LOGIN_UNCONFIGURED = "登入服務尚未設定";
+
+/** 中央登入啟用時放在 app.locals.staffAuth。 */
 export interface StaffAuthSettings {
   siteOrigin: string;
   canAccessAdmin(roles: string[]): boolean;
+  reportBreakGlass(note: string): Promise<void>;
 }
 
 /** legacy：這個請求沒有員工身分，照舊用管理密碼判斷。 */
