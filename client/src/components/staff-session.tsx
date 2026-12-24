@@ -1,9 +1,9 @@
 // 員工中央登入的畫面元件：停下說明、登出表單、登入過期提示。
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { queryClient } from "@/lib/queryClient";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { adminReturnUrl, centralLoginUrl, clearCentralAttempt, fetchAdminSession, watchStaffSession, type Staff } from "@/lib/adminAuth";
+import { adminReturnUrl, clearCentralAttempt, fetchAdminSession, startCentralLogin, watchStaffSession, type Staff } from "@/lib/adminAuth";
 
 export const StaffContext = createContext<Staff | null>(null);
 
@@ -29,7 +29,15 @@ export function StaffMenu() {
   );
 }
 
-export function CentralStuck({ message, canUseLegacy }: { message: string; canUseLegacy: boolean }) {
+export function GoogleLoginButton() {
+  return (
+    <Button type="button" className="w-full" onClick={() => { clearCentralAttempt(); startCentralLogin(window.location); }} data-testid="button-google-login">
+      使用 Google 登入
+    </Button>
+  );
+}
+
+export function CentralStuck({ message, canUseLegacy, switchAccount }: { message: string; canUseLegacy: boolean; switchAccount: boolean }) {
   const page = window.location;
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
@@ -37,8 +45,14 @@ export function CentralStuck({ message, canUseLegacy }: { message: string; canUs
         <CardHeader><CardTitle className="text-center">員工登入</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-center">
           <p className="text-sm">{message}</p>
-          <Button className="w-full" onClick={() => { clearCentralAttempt(); page.replace(centralLoginUrl(page)); }}>再試一次</Button>
-          <LogoutForm action="/__auth/logout" label="換帳號登入" />
+          {switchAccount ? (
+            <LogoutForm action="/__auth/logout" label="換 Google 帳號登入" className={buttonVariants({ className: "w-full" })} />
+          ) : (
+            <>
+              <GoogleLoginButton />
+              <LogoutForm action="/__auth/logout" label="換帳號登入" />
+            </>
+          )}
           {canUseLegacy && (
             <a className="block text-xs underline" href={`${page.pathname}?legacy=1`}>使用舊登入</a>
           )}

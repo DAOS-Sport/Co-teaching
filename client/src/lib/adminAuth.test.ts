@@ -40,12 +40,20 @@ test("中央連不上、拒絕或沒權限時停下來說明，不自動導向",
     const gate = decideAdminGate(401, { centralLogin: true }, search);
     assert.equal(gate.view, "stuck", search);
     assert.ok(gate.view === "stuck" && gate.message && gate.canUseLegacy);
+    // 沒權限的帳號再按一次登入也一樣，要先登出換帳號
+    assert.equal(gate.view === "stuck" && gate.switchAccount, search === "?central=denied");
   }
   // 已持有中央 cookie 時舊密碼不會被接受，只給重試與換帳號
   for (const status of [403, 503]) {
     const gate = decideAdminGate(status, { centralLogin: true, message: "沒有此系統權限" }, "");
-    assert.deepEqual(gate, { view: "stuck", message: "沒有此系統權限", canUseLegacy: false });
+    assert.deepEqual(gate, { view: "stuck", message: "沒有此系統權限", canUseLegacy: false, switchAccount: status === 403 });
   }
+});
+
+test("舊密碼頁只在中央登入啟用時提供 Google 登入", () => {
+  assert.deepEqual(decideAdminGate(401, { centralLogin: true }, "?legacy=1"), { view: "legacy", googleLogin: true });
+  assert.deepEqual(decideAdminGate(401, { centralLogin: true }, "", true), { view: "legacy", googleLogin: true });
+  assert.deepEqual(decideAdminGate(200, { centralLogin: false }, "?legacy=1"), { view: "legacy", googleLogin: false });
 });
 
 test("返回網址去掉 legacy、central 參數，且只能是本站路徑", () => {

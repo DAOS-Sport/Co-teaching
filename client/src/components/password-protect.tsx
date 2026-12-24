@@ -4,9 +4,9 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { CentralStuck, SessionExpiredBar, StaffContext } from "@/components/staff-session";
+import { CentralStuck, GoogleLoginButton, SessionExpiredBar, StaffContext } from "@/components/staff-session";
 import {
-  clearCentralAttempt, decideAdminGate, fetchAdminSession, forgetAdminPassword, LOOP_MESSAGE,
+  adminReturnUrl, clearCentralAttempt, decideAdminGate, fetchAdminSession, forgetAdminPassword, LOOP_MESSAGE,
   rememberAdminPassword, restoreAdminPassword, startCentralLogin, type AdminGate,
 } from "@/lib/adminAuth";
 
@@ -27,12 +27,16 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
     void fetchAdminSession().then(({ status, body }) => {
       const next = decideAdminGate(status, body, window.location.search, restoreAdminPassword() !== null);
       if (next.view === "redirect") {
-        if (!startCentralLogin(window.location)) setGate({ view: "stuck", message: LOOP_MESSAGE, canUseLegacy: true });
+        setGate(startCentralLogin(window.location) ? next : { view: "stuck", message: LOOP_MESSAGE, canUseLegacy: true, switchAccount: false });
         return;
       }
       if (next.view === "staff") {
         clearCentralAttempt();
         forgetAdminPassword({ staffLogin: true });
+      }
+      // 用過就拿掉，否則換帳號登出後回來，還是停在「沒有權限」。
+      if (new URLSearchParams(window.location.search).has("central")) {
+        window.history.replaceState(null, "", adminReturnUrl(window.location));
       }
       setGate(next);
     });
@@ -108,7 +112,16 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
   }
 
   if (gate?.view === "stuck") {
-    return <CentralStuck message={gate.message} canUseLegacy={gate.canUseLegacy} />;
+    return <CentralStuck message={gate.message} canUseLegacy={gate.canUseLegacy} switchAccount={gate.switchAccount} />;
+  }
+
+  if (gate?.view === "redirect") {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4 p-6">
+        <div className="text-primary">正在前往員工登入…</div>
+        <div className="w-full max-w-xs"><GoogleLoginButton /></div>
+      </div>
+    );
   }
 
   if (!legacy || isLoading) {
@@ -126,7 +139,8 @@ export default function PasswordProtect({ children }: PasswordProtectProps) {
           <CardHeader>
             <CardTitle className="text-center">管理功能驗證</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {gate.googleLogin && <GoogleLoginButton />}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <Input

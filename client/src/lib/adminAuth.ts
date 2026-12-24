@@ -54,29 +54,31 @@ export function restoreAdminPassword(now = Date.now()): string | null {
 }
 
 export type AdminGate =
-  | { view: "legacy" }
+  | { view: "legacy"; googleLogin: boolean }
   | { view: "staff"; staff: Staff }
   | { view: "redirect" }
-  | { view: "stuck"; message: string; canUseLegacy: boolean };
+  /** switchAccount：這個帳號進不來，再按一次登入也一樣，要先登出才能換帳號。 */
+  | { view: "stuck"; message: string; canUseLegacy: boolean; switchAccount: boolean };
 
 const CENTRAL_MESSAGES: Record<string, string> = {
-  down: "目前連不上登入中心。請稍後再試，或改用舊登入。",
+  down: "目前連不上登入中心。請稍後再使用 Google 登入，或改用舊登入。",
   denied: "這個帳號沒有此系統權限。請換帳號登入，或改用舊登入。",
 };
-export const LOOP_MESSAGE = "登入沒有完成。請再試一次，或改用舊登入。";
+export const LOOP_MESSAGE = "登入沒有完成。請使用 Google 登入，或改用舊登入。";
 
 /** 依 GET /api/admin/session 的結果決定後台頁要顯示什麼。 */
 export function decideAdminGate(status: number, body: unknown, search: string, hasLegacyPassword = false): AdminGate {
   const session = (body ?? {}) as { centralLogin?: boolean; staff?: Staff; message?: string };
-  if (!session.centralLogin) return { view: "legacy" };
+  if (!session.centralLogin) return { view: "legacy", googleLogin: false };
   if (status === 200 && session.staff) return { view: "staff", staff: session.staff };
-  if (status !== 401) return { view: "stuck", message: session.message || "中央登入暫時無法使用。", canUseLegacy: false };
+  if (status !== 401) return { view: "stuck", message: session.message || "中央登入暫時無法使用。", canUseLegacy: false, switchAccount: status === 403 };
   const query = new URLSearchParams(search);
-  if (query.get("legacy") === "1") return { view: "legacy" };
-  const message = CENTRAL_MESSAGES[query.get("central") ?? ""];
-  if (message) return { view: "stuck", message, canUseLegacy: true };
+  if (query.get("legacy") === "1") return { view: "legacy", googleLogin: true };
+  const central = query.get("central") ?? "";
+  const message = CENTRAL_MESSAGES[central];
+  if (message) return { view: "stuck", message, canUseLegacy: true, switchAccount: central === "denied" };
   // 已經用舊密碼登入的分頁照舊使用；員工登入時舊密碼會被清掉，不會走到這裡。
-  return hasLegacyPassword ? { view: "legacy" } : { view: "redirect" };
+  return hasLegacyPassword ? { view: "legacy", googleLogin: true } : { view: "redirect" };
 }
 
 type PageLocation = Pick<Location, "pathname" | "search" | "hash">;
